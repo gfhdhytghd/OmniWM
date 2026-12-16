@@ -9,6 +9,14 @@ final class HyprVSwipeMove {
     private weak var node: NiriWindow?
     private var origin = CGPoint.zero
     private var scale = CGSize.zero
+    private var travel = CGPoint.zero
+
+    static func direction(for travel: CGPoint) -> Direction? {
+        guard max(abs(travel.x), abs(travel.y)) > 0.035 else { return nil }
+        if abs(travel.y) > abs(travel.x) { return travel.y > 0 ? .up : .down }
+        return travel.x > 0 ? .right : .left
+    }
+
     private var lastDraw = 0.0
 
     func handle(_ wm: WMController, phase: Int32, x: Double, y: Double) {
@@ -24,6 +32,7 @@ final class HyprVSwipeMove {
             guard entry.mode == .floating || node?.isFullscreen == false else { return }
             origin = box.origin
             scale = monitor.frame.size
+            travel = .zero
             lastDraw = 0
             target = manager.handle(for: token)
             return
@@ -49,6 +58,8 @@ final class HyprVSwipeMove {
             return
         }
         if !ending {
+            // Decide on the raw trackpad axes before display scaling and animation clamping.
+            travel = CGPoint(x: x, y: y)
             let now = CACurrentMediaTime()
             guard now - lastDraw >= 0.0075 else { return }
             lastDraw = now
@@ -62,8 +73,8 @@ final class HyprVSwipeMove {
         // Seed it with the exact position displayed when the fingers lifted.
         node.animateMoveFrom(displacement: delta, clock: nil, animated: true)
         let handler = wm.niriLayoutHandler
-        if active, phase == 8, abs(delta.x) > 0.1 {
-            let outcome = handler.moveWindow(handle: target, direction: delta.x > 0 ? .right : .left)
+        if active, phase == 8, let direction = Self.direction(for: travel) {
+            let outcome = handler.moveWindow(handle: target, direction: direction)
             handler.commitNormalStructuralMutation(outcome)
             if case .changed = outcome { return }
         }

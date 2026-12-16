@@ -250,7 +250,8 @@ static int fingers(void *dev, Touch *t, int n, double time, int f) {
     if (n == 3 && opt && !fired && time - began > .04 &&
         fabs(a - x) > .035 && fabs(a - x) > fabs(b - y)) {
         moving = fired = YES;
-        lastX = lastY = 0;
+        lastX = a - x;
+        lastY = b - y;
         dispatch_async(dispatch_get_main_queue(), ^{ dragHandler(0, 6, 0, 0, false); });
     }
     if (moving) {
