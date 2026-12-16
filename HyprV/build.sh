@@ -1,6 +1,11 @@
 #!/bin/bash
 # Local ad-hoc build only. Upstream release and notarization remain separate.
 set -euo pipefail
+identity_file="$HOME/.config/hyprv/signing-identity"
+if [[ -z "${SIGN_IDENTITY:-}" && -f "$identity_file" ]]; then
+    SIGN_IDENTITY=$(cat "$identity_file")
+    [[ "$SIGN_IDENTITY" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signing identity" >&2; exit 78; }
+fi
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 export LIBRARY_PATH="$(Scripts/ghostty-preflight.sh print-library-dir)${LIBRARY_PATH:+:$LIBRARY_PATH}"
@@ -38,15 +43,28 @@ mv "$bundle" "$app"
 echo "$app"
 if [[ ${1:-} == --install ]]; then
     dest="$HOME/Applications/OmniWM HyprV.app"
+    if [[ -d "$dest" ]]; then
+        # Ad-hoc signatures print "# designated => cdhash ...".
+        old=$(codesign -d -r- "$dest" 2>&1 | sed -En 's/^(# )?designated => //p')
+        if [[ -z "$old" ]] || ! codesign --verify -R="$old" "$app"; then
+            echo "Update blocked: signing identity changed. Keeping the installed app and its permissions." >&2
+            exit 78
+        fi
+        if [[ -f "$identity_file" ]]; then
+            report=$(mktemp)
+            open -nWg --stdout "$report" "$app" --args --hyprv-preflight || true
+            if ! grep -Fxq 'accessibility=true screenCapture=true' "$report"; then
+                cat "$report" >&2
+                rm -f "$report"
+                echo "Update blocked: grant the staged app its required permissions first." >&2
+                exit 78
+            fi
+            rm -f "$report"
+        fi
+    fi
     mkdir -p "$HOME/Applications"
     mkdir -p "$HOME/.config/hyprv"
     clang -O2 -fobjc-arc -framework Cocoa HyprV/CalendarToggle.m -o "$HOME/.config/hyprv/calendar-toggle"
-    if [[ -d "$dest" ]]; then
-        old=$(codesign -d -r- "$dest" 2>&1 | sed -n 's/^designated => //p')
-        if [[ -n "$old" ]] && ! codesign --verify -R="$old" "$app" 2>/dev/null; then
-            echo "Signature requirement changed. macOS may request permissions again." >&2
-        fi
-    fi
     ditto "$app" "$dest"
     codesign --verify --deep --strict "$dest"
     echo "Installed $dest"

@@ -4,7 +4,7 @@ This branch builds on OmniWM v0.9.5. HyprV Input runs inside the window manager 
 
 ## Build and switch
 
-Use the upstream pinned Swift toolchain and verified GhosttyKit framework. Run `HyprV/build.sh --install` on an Apple silicon Mac. It overwrites the same app in ~/Applications without resetting permissions. Set `SIGN_IDENTITY` to reuse a local signing certificate. The local build uses an ad-hoc signature and a separate bundle identifier. Rebuilds can require fresh macOS permissions.
+Use the upstream pinned Swift toolchain and verified GhosttyKit framework. Run `HyprV/build.sh --install` on an Apple silicon Mac. Installation checks the existing designated requirement before replacing the app in ~/Applications. A mismatch stops installation with exit code 78. The build reads a signing certificate SHA-1 fingerprint from `~/.config/hyprv/signing-identity` unless `SIGN_IDENTITY` is set. Without either setting it uses ad-hoc signing. With the fingerprint file present, upgrades also check the staged app’s permissions before replacing an existing installation.
 
 This is an upgrade for an existing HyprV laptop profile. Keep the panel, mode and firefox scripts in ~/.config/hyprv. They expect local Kitty, Firefox, AIHub and Chrome installations. The panel scripts do not ship browser profiles. Grant OmniWM HyprV Accessibility for window management and Screen Recording for workspace slides. Run `HyprV/activate.sh` to back up the old Luau profile, reload command and login agent, and switch. Use `HyprV/activate.sh restore` to return to the previous installation.
 
