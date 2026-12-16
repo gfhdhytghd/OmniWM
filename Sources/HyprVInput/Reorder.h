@@ -42,7 +42,7 @@ static void raiseWithoutFocus(NSString *request) {
     CGWindowID active = 0;
     if (!focused || [attr((__bridge AXUIElementRef)focused, kAXModalAttribute) boolValue] ||
         _AXUIElementGetWindow((__bridge AXUIElementRef)focused, &active) != kAXErrorSuccess ||
-        ![tiles containsObject:@(active).stringValue]) return;
+        (![tiles containsObject:@(active).stringValue] && ![floats containsObject:@(active).stringValue])) return;
     for (id child in attr((__bridge AXUIElementRef)focused, kAXChildrenAttribute))
         if ([attr((__bridge AXUIElementRef)child, kAXRoleAttribute) isEqual:@"AXSheet"]) return;
     for (NSDictionary *entry in behind.reverseObjectEnumerator) {

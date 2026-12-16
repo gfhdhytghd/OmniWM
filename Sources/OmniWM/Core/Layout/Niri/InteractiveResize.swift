@@ -99,6 +99,7 @@ struct InteractiveResize {
     let orientation: Monitor.Orientation
 
     let originalViewOffset: CGFloat?
+    var heightPair: (peer: NodeId, weight: CGFloat, pixels: CGFloat)? = nil
 }
 
 struct ResizeConfiguration {

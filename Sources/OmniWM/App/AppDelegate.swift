@@ -182,7 +182,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let wm = AppDelegate.sharedBootstrap?.controller else { return -1 }
                 let input = wm.mouseEventHandler
                 let point = CGPoint(x: x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - y)
-                if phase >= 2 {
+                if (2 ... 4).contains(phase) {
                     guard input.state.gestureOwnsWindowInteraction else { return -1 }
                     if phase == 4 || wm.automationRefusal != nil {
                         input.cancelActiveMouseInteraction()
@@ -205,7 +205,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                     return 0
                 }
-                if phase == 0 { return 1 }
+                if phase == 0 {
+                    if !resize, wm.workspaceManager.activeLayoutKind(for: entry.workspaceId) == .niri,
+                       let engine = wm.niriEngine, let node = engine.findNode(for: entry.token, in: entry.workspaceId),
+                       input.stackedHeightEdge(window: node, engine: engine, wsId: entry.workspaceId) != nil {
+                        return 2
+                    }
+                    return 1
+                }
                 guard !input.state.isMoving, !input.state.isResizing else { return -1 }
                 let ws = entry.workspaceId
                 let began: Bool
@@ -218,6 +225,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     guard let engine = wm.niriEngine, let node = engine.findNode(for: entry.token, in: ws)
                     else { return -1 }
+                    if phase == 5 {
+                        guard let edge = input.stackedHeightEdge(window: node, engine: engine, wsId: ws) else { return -1 }
+                        return input.beginNiriResize(window: node, engine: engine, wsId: ws, at: point,
+                            source: .trackpadGesture, sharedEdge: edge) ? 1 : -1
+                    }
                     began = resize
                         ? input.beginNiriResize(window: node, engine: engine, wsId: ws, at: point, source: .trackpadGesture)
                         : input.beginNiriGestureMove(window: node, engine: engine, wsId: ws, at: point)

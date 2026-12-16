@@ -66,7 +66,7 @@ final class HyprVFloatingPreview {
               ScreenCapturePermissionMonitor.shared.isGranted,
               let workspace = wm.interactionWorkspaceProjection().workspace?.id,
               let focused = manager.nativeManagedFocusToken,
-              let current = manager.entry(for: focused), current.mode == .tiling,
+              let current = manager.entry(for: focused),
               current.workspaceId == workspace,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == current.pid,
               let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as? [[String: Any]]
@@ -80,7 +80,7 @@ final class HyprVFloatingPreview {
                   let bounds = row["kCGWindowBounds"] as? [String: Any],
                   let box = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
             if tiles.contains(id) { covering.append(box); continue }
-            guard covering.contains(where: { $0.intersects(box) }),
+            guard id != current.windowId, covering.contains(where: { $0.intersects(box) }),
                   let entry = manager.entry(forWindowId: id), entry.workspaceId == workspace,
                   let owner = row["kCGWindowOwnerPID"] as? Int, Int(entry.pid) == owner,
                   manager.isFloatingWindowDisplayable(entry), entry.target.hostedMetadata == nil,
@@ -112,8 +112,12 @@ final class HyprVFloatingPreview {
                 panel.reveal = { [weak wm, weak self] in
                     guard let wm, wm.isManagedWindowDisplayable(token),
                           wm.interactionWorkspaceProjection().workspace?.id == workspace else { return }
-                    self?.clear()
+                    if let hidden = self?.panels.removeValue(forKey: token) {
+                        SurfaceCoordinator.shared.unregister(id: "hyprv-float-\(hidden.windowNumber)")
+                        hidden.orderOut(nil)
+                    }
                     wm.focusWindow(token)
+                    self?.refresh(wm)
                 }
                 panels[token] = panel
                 SurfaceCoordinator.shared.register(window: panel, id: "hyprv-float-\(panel.windowNumber)",
@@ -131,7 +135,15 @@ final class HyprVFloatingPreview {
                 panel.orderOut(nil)
             }
         }
-        for panel in order.reversed() where !panel.isVisible { panel.orderFrontRegardless() }
+        for panel in order.reversed() {
+            if current.mode == .floating {
+                panel.level = .normal
+                panel.order(.below, relativeTo: current.windowId)
+            } else {
+                panel.level = .floating
+                if !panel.isVisible { panel.orderFrontRegardless() }
+            }
+        }
         if wants.isEmpty { capture.clear() }
         else { capture.reconcile(represented: Set(wants.map(\.handle)), visible: wants) }
     }

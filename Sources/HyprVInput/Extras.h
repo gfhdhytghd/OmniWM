@@ -28,7 +28,7 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     static CGPoint origin, start;
     static CGSize size;
     static BOOL resize, tiled;
-    static BOOL tracking;
+    static BOOL tracking, pendingAxis;
     static double last;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         if (tiled && tracking)
@@ -62,12 +62,16 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         !(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
         start = p;
         resize = shift;
-        tracking = NO;
+        tracking = pendingAxis = NO;
         tiled = NO;
         w = nil;
         target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer);
         managedDragElement = nil;
         int mode = target ? dragHandler(target, 0, p.x, p.y, resize) : -1;
+        if (mode == 2) {
+            tracking = tiled = pendingAxis = YES;
+            return NULL;
+        }
         if (mode != 1) {
             w = managedDragElement;
             managedDragElement = nil;
@@ -119,6 +123,18 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     }
     if (tracking && (type == kCGEventLeftMouseDragged || type == kCGEventLeftMouseUp)) {
         BOOL end = type == kCGEventLeftMouseUp;
+        if (pendingAxis) {
+            CGFloat dx = fabs(p.x - start.x), dy = fabs(p.y - start.y);
+            if (MAX(dx, dy) < 4) {
+                if (end) tracking = tiled = pendingAxis = NO;
+                return NULL;
+            }
+            pendingAxis = NO;
+            if (dragHandler(target, dy > dx ? 5 : 1, start.x, start.y, false) < 0) {
+                tracking = tiled = NO;
+                return NULL;
+            }
+        }
         if (tiled) {
             dragHandler(target, end ? 3 : 2, p.x, p.y, resize);
         } else {

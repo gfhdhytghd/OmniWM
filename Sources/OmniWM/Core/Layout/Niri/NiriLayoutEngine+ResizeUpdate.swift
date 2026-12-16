@@ -38,6 +38,16 @@ extension NiriLayoutEngine {
                 dy = -dy
             }
 
+            if let pair = resize.heightPair {
+                guard pair.pixels > 0, let peer = column.windowNodes.first(where: { $0.id == pair.peer }) else { return false }
+                let total = originalHeight + pair.weight
+                let low = max(resizeConfiguration.minWindowWeight, total - resizeConfiguration.maxWindowWeight)
+                let high = min(resizeConfiguration.maxWindowWeight, total - resizeConfiguration.minWindowWeight)
+                guard low <= high else { return false }
+                windowNode.size = (originalHeight + dy * total / pair.pixels).clamped(to: low ... high)
+                peer.size = total - windowNode.size
+                return true
+            }
             let pixelsPerWeight = calculateVerticalPixelsPerWeightUnit(
                 column: column,
                 workspaceId: resize.workspaceId,

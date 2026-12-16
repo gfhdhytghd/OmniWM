@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import HyprVInput
 
 @MainActor
 final class WindowRuleEngine {
@@ -138,6 +139,27 @@ final class WindowRuleEngine {
         )
     }
 
+    // A dedicated profile shares its bundle ID with normal Firefox. The launcher
+    // publishes its own PID before exec, so even a titleless first frame is floating.
+    private func isHyprVPanel(_ facts: WindowRuleFacts, token: WindowToken?) -> Bool {
+        guard HyprVEnabled(), let bundle = facts.ax.bundleId,
+              let pid = token?.pid ?? facts.windowServer?.pid, pid > 1 else { return false }
+        let name: String
+        switch bundle {
+        case "org.mozilla.firefox": name = "hub-window"
+        case "net.kovidgoyal.kitty": name = "term"
+        default: return false
+        }
+        let file = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/hyprv/\(name).pid")
+        guard let raw = try? String(contentsOf: file, encoding: .utf8),
+              Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines)) == pid,
+              let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == bundle else { return false }
+        if let launch = app.launchDate,
+           let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+           launch.timeIntervalSince(modified) > 5 { return false }
+        return true
+    }
+
     func decision(
         for facts: WindowRuleFacts,
         token: WindowToken?,
@@ -153,6 +175,9 @@ final class WindowRuleEngine {
             return decision
         case let .matched(selected):
             matches = selected
+        }
+        if !appFullscreen, isHyprVPanel(facts, token: token) {
+            return matches.panelDecision()
         }
         if facts.ax.role == (kAXWindowRole as String),
            facts.ax.title == nil,

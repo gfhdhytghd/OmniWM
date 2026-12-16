@@ -33,6 +33,42 @@ final class NiriInteractiveResizeWriteTests: XCTestCase {
         }
     }
 
+    func testOptionDragFromEitherPaneResizesOnlyTheirSharedEdge() throws {
+        for fromUpper in [true, false] {
+            let fixture = try makeFixture(windowCount: 2)
+            let engine = fixture.engine
+            let ws = fixture.workspaceId
+            let mouse = fixture.controller.mouseEventHandler
+            let first = try XCTUnwrap(engine.columns(in: ws).first?.windowNodes.first)
+            let handle = try XCTUnwrap(fixture.controller.workspaceManager.handle(for: first.token))
+            XCTAssertNil(mouse.stackedHeightEdge(window: first, engine: engine, wsId: ws))
+            XCTAssertTrue(fixture.controller.niriLayoutHandler.consumeWindowIntoColumn(containing: handle).didMutate)
+            let nodes = try XCTUnwrap(engine.columns(in: ws).first?.windowNodes)
+            XCTAssertEqual(nodes.count, 2)
+            guard nodes.count == 2 else { return }
+            let upper = nodes[0], lower = nodes[1]
+            upper.renderedFrame = CGRect(x: 10, y: 510, width: 800, height: 500)
+            lower.renderedFrame = CGRect(x: 10, y: 5, width: 800, height: 500)
+            let selected = fromUpper ? upper : lower
+            let edge = try XCTUnwrap(mouse.stackedHeightEdge(window: selected, engine: engine, wsId: ws))
+            XCTAssertEqual(edge, fromUpper ? .bottom : .top)
+            let start = CGPoint(x: 250, y: fromUpper ? 700 : 250)
+            let a = upper.size, b = lower.size
+            XCTAssertTrue(mouse.beginNiriResize(window: selected, engine: engine, wsId: ws, at: start,
+                source: .trackpadGesture, sharedEdge: edge))
+            XCTAssertNil(engine.interactiveResize?.originalContainerSpan)
+            let drag = CGPoint(x: start.x + 15, y: start.y - 100)
+            mouse.updateManagedResize(at: drag)
+            mouse.updateManagedResize(at: drag)
+            XCTAssertEqual(upper.size, a + (a + b) / 10, accuracy: 0.001)
+            XCTAssertEqual(lower.size, b - (a + b) / 10, accuracy: 0.001)
+            mouse.updateManagedResize(at: start)
+            XCTAssertEqual(upper.size, a, accuracy: 0.001)
+            XCTAssertEqual(lower.size, b, accuracy: 0.001)
+            mouse.completeActiveResize()
+        }
+    }
+
     func testInteractiveResizeMovesUnchangedNeighborsWithPositionOnlyWrites() throws {
         let fixture = try makeFixture(windowCount: 3)
         let settled = try fixture.plan()

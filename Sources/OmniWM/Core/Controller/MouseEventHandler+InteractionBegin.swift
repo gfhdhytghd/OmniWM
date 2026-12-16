@@ -38,12 +38,27 @@ extension MouseEventHandler {
         return true
     }
 
+    func stackedHeightEdge(
+        window: NiriWindow, engine: NiriLayoutEngine, wsId: WorkspaceDescriptor.ID
+    ) -> ResizeEdge? {
+        guard let monitor = controller?.workspaceManager.monitor(for: wsId),
+              resolvedNiriOrientation(engine: engine, workspaceId: wsId, monitor: monitor) == .horizontal,
+              let target = engine.interactiveResizeTarget(windowId: window.id, in: wsId),
+              !target.column.isTabbed else { return nil }
+        let pair = engine.projectedWindows(in: target.column, workspaceId: wsId)
+        guard pair.count == 2, let peer = pair.first(where: { $0 !== window }),
+              !peer.constraints.isFixed, !peer.isFullscreen,
+              let a = window.renderedFrame ?? window.frame, let b = peer.renderedFrame ?? peer.frame,
+              a.midY != b.midY else { return nil }
+        return a.midY > b.midY ? .bottom : .top
+    }
+
     func beginNiriResize(
         window tiledWindow: NiriWindow,
         engine: NiriLayoutEngine,
         wsId: WorkspaceDescriptor.ID,
         at location: CGPoint,
-        source: MouseInputState.InteractionSource
+        source: MouseInputState.InteractionSource, sharedEdge: ResizeEdge? = nil
     ) -> Bool {
         guard let controller,
               let monitor = controller.workspaceManager.monitor(for: wsId),
@@ -51,12 +66,19 @@ extension MouseEventHandler {
               engine.interactiveResizeTarget(windowId: tiledWindow.id, in: wsId) != nil
         else { return false }
 
-        let edges = resizeEdges(for: location, in: frame)
+        let edges = sharedEdge ?? resizeEdges(for: location, in: frame)
         let orientation = resolvedNiriOrientation(
             engine: engine,
             workspaceId: wsId,
             monitor: monitor
         )
+        // Capture both visible heights before animation cancellation changes the rendered frames.
+        var pair: (peer: NodeId, weight: CGFloat, pixels: CGFloat)?
+        if sharedEdge != nil, let column = engine.findColumn(containing: tiledWindow, in: wsId),
+           let other = engine.projectedWindows(in: column, workspaceId: wsId).first(where: { $0 !== tiledWindow }),
+           let peerFrame = other.renderedFrame ?? other.frame {
+            pair = (other.id, other.size, frame.height + peerFrame.height)
+        }
         controller.niriLayoutHandler.cancelActiveAnimations(for: wsId)
         let currentViewOffset = controller.workspaceManager.niriViewportState(for: wsId).viewOffset
         guard engine.interactiveResizeBegin(
@@ -68,6 +90,7 @@ extension MouseEventHandler {
             viewOffset: currentViewOffset
         ) else { return false }
 
+        engine.interactiveResize?.heightPair = pair
         state.isResizing = true
         state.resizeLayout = .niri
         state.activeInteractionSource = source

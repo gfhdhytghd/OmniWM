@@ -98,6 +98,10 @@ struct MatchedWindowRules {
         return nil
     }
 
+    func panelDecision() -> WindowDecision {
+        makeDecision(disposition: .floating, source: .builtInRule("HyprV panel"), layoutDecisionKind: .explicitLayout)
+    }
+
     func fallbackDecision(
         disposition: WindowDecisionDisposition,
         source: WindowDecisionSource? = nil,

@@ -246,7 +246,10 @@ enum StructuralMutationOutcome: Equatable {
         }
         // Keep cross-app focus IPC off the display-link thread during pointer-driven scrolling.
         controller.focusWindow(
-            window.token, origin: .focusFollowsMouse, queuesCoveredFocus: shouldStartScrollAnimation
+            window.token, origin: .focusFollowsMouse,
+            raisesWindow: !shouldStartScrollAnimation,
+            requiresWorkerRaise: shouldStartScrollAnimation,
+            queuesCoveredFocus: shouldStartScrollAnimation
         )
         if shouldRequestRelayout && !shouldStartScrollAnimation {
             requestLayoutCommandRelayout(in: workspaceId)
