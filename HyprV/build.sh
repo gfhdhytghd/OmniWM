@@ -66,7 +66,17 @@ if [[ ${1:-} == --install ]]; then
     mkdir -p "$HOME/Applications"
     mkdir -p "$HOME/.config/hyprv"
     clang -O2 -fobjc-arc -framework Cocoa HyprV/CalendarToggle.m -o "$HOME/.config/hyprv/calendar-toggle"
-    ditto "$app" "$dest"
+    # Merge-copying Debug into Release leaves a stale nested bundle signature.
+    staging=$(mktemp -d "$HOME/Applications/.hyprv-install.XXXXXXXX")
+    ditto "$app" "$staging/new.app"
+    codesign --verify --deep --strict "$staging/new.app"
+    if [[ -d "$dest" ]]; then mv "$dest" "$staging/old.app"; fi
+    if ! mv "$staging/new.app" "$dest"; then
+        if [[ -d "$staging/old.app" ]]; then mv "$staging/old.app" "$dest"; fi
+        exit 1
+    fi
+    if [[ -d "$staging/old.app" ]]; then mv "$staging/old.app" "$stage/replaced.app"; fi
+    rmdir "$staging"
     codesign --verify --deep --strict "$dest"
     echo "Installed $dest"
 fi

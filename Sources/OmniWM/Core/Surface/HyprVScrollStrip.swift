@@ -70,15 +70,20 @@ final class HyprVScrollStrip {
         for (token, layer) in layers { layer.isHidden = !tiles.contains { $0.0 == token } }
         for (token, frame) in tiles {
             let layer: CALayer
-            if let cached = layers[token] { layer = cached }
+            if let cached = layers[token] {
+                guard cached.bounds.size == frame.size else { clear(); refused = true; workspace = ws; return }
+                layer = cached
+            }
             else {
-                guard let image = SkyLight.shared.swipeWindowImage(token.windowId) else {
+                guard let image = SkyLight.shared.scrollBackingImage(token.windowId, size: frame.size, scale: monitor.backingScale) else {
                     clear()
                     refused = true
                     workspace = ws
                     return
                 }
                 layer = CALayer()
+                layer.contentsScale = monitor.backingScale
+                layer.contentsGravity = .center
                 layer.contents = image
                 layer.masksToBounds = true
                 layer.cornerRadius = 16
