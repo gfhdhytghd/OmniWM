@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import HyprVInput
 
 extension MouseEventHandler {
     var hasLatestFocusFollowsMouseSample: Bool {
@@ -131,7 +132,7 @@ extension MouseEventHandler {
         }
 
         let now = Date()
-        guard now.timeIntervalSince(state.lastFocusFollowsMouseTime) >= state.focusFollowsMouseDebounce else {
+        guard HyprVEnabled() || now.timeIntervalSince(state.lastFocusFollowsMouseTime) >= state.focusFollowsMouseDebounce else {
             return
         }
         if controller.settings.focus.followsMouseOnlyFullyVisible, let windowIdUnderPointer, windowIdUnderPointer > 0,
