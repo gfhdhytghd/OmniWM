@@ -13,8 +13,8 @@ term)
    -o initial_window_width=1080 -o initial_window_height=225 \
    -o remember_window_size=no -o hide_window_decorations=titlebar-only;;
 calendar)
- if [[ "${2:-}" != show ]]; then
-   if /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit");var a=$.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.apple.iCal").firstObject; if(a && !a.isNil() && !a.hidden && a.active) a.hide; else throw Error("show")' >/dev/null 2>&1; then exit 0;fi
+ if [[ "${2:-}" != show && -x "$PWD/calendar-toggle" ]] && /usr/bin/pgrep -qx Calendar; then
+   exec "$PWD/calendar-toggle"
  fi
  /usr/bin/open -b com.apple.iCal
  for i in {1..40};do

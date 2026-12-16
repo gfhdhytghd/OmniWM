@@ -39,6 +39,8 @@ echo "$app"
 if [[ ${1:-} == --install ]]; then
     dest="$HOME/Applications/OmniWM HyprV.app"
     mkdir -p "$HOME/Applications"
+    mkdir -p "$HOME/.config/hyprv"
+    clang -O2 -fobjc-arc -framework Cocoa HyprV/CalendarToggle.m -o "$HOME/.config/hyprv/calendar-toggle"
     if [[ -d "$dest" ]]; then
         old=$(codesign -d -r- "$dest" 2>&1 | sed -n 's/^designated => //p')
         if [[ -n "$old" ]] && ! codesign --verify -R="$old" "$app" 2>/dev/null; then
