@@ -33,7 +33,7 @@ static NSRunningApplication *panel(NSString *key) {
     NSString *bid = @{
         @"hub" : @"org.mozilla.firefox",
         @"term" : @"net.kovidgoyal.kitty",
-        @"calendar" : @"com.google.Chrome"
+        @"calendar" : @"com.apple.iCal"
     }[key];
     return [app.bundleIdentifier isEqual:bid] ? app : nil;
 }
@@ -112,6 +112,15 @@ static BOOL hasRealWindow(pid_t pid) {
 static NSMutableSet *starting;
 static void toggle(NSString *key) {
     NSRunningApplication *app = panel(key);
+    if ([key isEqual:@"calendar"]) {
+        app = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.iCal"].firstObject;
+        if (app && !app.hidden && hasRealWindow(app.processIdentifier)) {
+            [app hide];
+        } else {
+            run(path(@"panel"), @[key, @"show"]);
+        }
+        return;
+    }
     if ([starting containsObject:key])
         return;
     if (app && [key isEqual:@"hub"] && !hasRealWindow(app.processIdentifier)) {

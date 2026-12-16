@@ -13,6 +13,13 @@ term)
    -o initial_window_width=1080 -o initial_window_height=225 \
    -o remember_window_size=no -o hide_window_decorations=titlebar-only;;
 calendar)
- echo $$ > calendar.pid
- exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$HOME/Library/Application Support/HyprV/Calendar" --no-first-run --no-default-browser-check --app=https://calendar.google.com/calendar/u/0/r;;
+ if [[ "${2:-}" != show ]]; then
+   if /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit");var a=$.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.apple.iCal").firstObject; if(a && !a.isNil() && !a.hidden && a.active) a.hide; else throw Error("show")' >/dev/null 2>&1; then exit 0;fi
+ fi
+ /usr/bin/open -b com.apple.iCal
+ for i in {1..40};do
+   pid=$(/usr/bin/pgrep -f '^/System/Applications/Calendar.app/Contents/MacOS/Calendar$' |head -1)
+   if [[ -n "$pid" ]];then echo "$pid" > calendar.pid;break;fi
+   sleep .05
+ done;;
 esac

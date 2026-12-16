@@ -1,14 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#import <stdatomic.h>
 static CFMachPortRef tap;
+// A slow AX client must not accumulate a FIFO of stale pointer coordinates.
+static void writeLatestFrame(id window, BOOL resize, CGPoint position, CGSize size) {
+    static dispatch_queue_t queue;
+    static atomic_ulong sequence;
+    if (!queue)
+        queue = dispatch_queue_create("app.hyprv.floating-drag", DISPATCH_QUEUE_SERIAL);
+    unsigned long ticket = atomic_fetch_add(&sequence, 1) + 1;
+    dispatch_async(queue, ^{
+      if (ticket != atomic_load(&sequence))
+          return;
+      AXValueRef value =
+          resize ? AXValueCreate(kAXValueCGSizeType, &size) : AXValueCreate(kAXValueCGPointType, &position);
+      if (!value)
+          return;
+      AXUIElementSetAttributeValue((__bridge AXUIElementRef)window,
+                                   resize ? kAXSizeAttribute : kAXPositionAttribute, value);
+      CFRelease(value);
+    });
+}
 static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *data) {
     static CGWindowID target;
     static id w;
     static CGPoint origin, start;
     static CGSize size;
     static BOOL resize, tiled;
-    static double lastResize;
+    static BOOL tracking;
     static double last;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (tiled && tracking)
+            dragHandler(target, 4, 0, 0, resize);
+        tracking = tiled = NO;
+        w = nil;
         CGEventTapEnable(tap, true);
         return event;
     }
@@ -32,68 +56,70 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     }
     if (type == kCGEventLeftMouseDown && opt &&
         !(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
-        AXUIElementRef system = AXUIElementCreateSystemWide(), hit = NULL;
-        AXUIElementSetMessagingTimeout(system, .1);
-        AXUIElementCopyElementAtPosition(system, p.x, p.y, &hit);
-        CFRelease(system);
-        if (!hit)
-            return event;
-        w = attr(hit, kAXWindowAttribute);
-        if (!w && [attr(hit, kAXRoleAttribute) isEqual:@"AXWindow"])
-            w = (__bridge id)hit;
-        CFRelease(hit);
-        if (!w)
-            return event;
-        AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)w, .08);
-        target = 0;
-        _AXUIElementGetWindow((__bridge AXUIElementRef)w, &target);
-        id a = attr((__bridge AXUIElementRef)w, kAXPositionAttribute),
-           b = attr((__bridge AXUIElementRef)w, kAXSizeAttribute);
-        if (!a || !b || !AXValueGetValue((__bridge AXValueRef)a, kAXValueCGPointType, &origin) ||
-            !AXValueGetValue((__bridge AXValueRef)b, kAXValueCGSizeType, &size)) {
-            w = nil;
-            return event;
-        }
-        if (!target) {
-            w = nil;
-            return event;
-        }
-        int mode = dragHandler(target, 0, 0, 0, 0, 0);
-        if (mode < 0) {
-            w = nil;
-            return event;
-        }
-        tiled = mode == 1;
         start = p;
         resize = shift;
-        lastResize = 0;
-        return NULL;
-    }
-    if (w && type == kCGEventLeftMouseDragged) {
-        CGFloat x = p.x - start.x, y = p.y - start.y;
-        if (tiled) {
-            double now = NSProcessInfo.processInfo.systemUptime;
-            if (resize && now - lastResize > 1.0 / 30) {
-                lastResize = now;
-                dragHandler(target, 2, x, y, size.width, size.height);
+        tracking = NO;
+        tiled = NO;
+        w = nil;
+        target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer);
+        int mode = target ? dragHandler(target, 0, p.x, p.y, resize) : -1;
+        if (mode != 1) {
+            AXUIElementRef system = AXUIElementCreateSystemWide(), hit = NULL;
+            AXUIElementSetMessagingTimeout(system, .04);
+            AXUIElementCopyElementAtPosition(system, p.x, p.y, &hit);
+            CFRelease(system);
+            if (!hit)
+                return event;
+            w = attr(hit, kAXWindowAttribute);
+            if (!w && [attr(hit, kAXRoleAttribute) isEqual:@"AXWindow"])
+                w = (__bridge id)hit;
+            CFRelease(hit);
+            if (!w)
+                return event;
+            AXUIElementRef el = (__bridge AXUIElementRef)w;
+            AXUIElementSetMessagingTimeout(el, .04);
+            if (_AXUIElementGetWindow(el, &target) != kAXErrorSuccess || !target) {
+                w = nil;
+                return event;
             }
-        } else {
-            CGPoint pos = {origin.x + x, origin.y + y};
-            CGSize sz = {MAX(180, size.width + x), MAX(100, size.height + y)};
-            AXValueRef value =
-                resize ? AXValueCreate(kAXValueCGSizeType, &sz) : AXValueCreate(kAXValueCGPointType, &pos);
-            if (value) {
-                AXUIElementSetAttributeValue((__bridge AXUIElementRef)w,
-                                             resize ? kAXSizeAttribute : kAXPositionAttribute, value);
-                CFRelease(value);
+            mode = dragHandler(target, 0, p.x, p.y, resize);
+            if (mode < 0) {
+                w = nil;
+                return event;
             }
+            if (mode == 0) {
+                id a = attr(el, resize ? kAXSizeAttribute : kAXPositionAttribute);
+                BOOL ok =
+                    a && (resize ? AXValueGetValue((__bridge AXValueRef)a, kAXValueCGSizeType, &size)
+                                 : AXValueGetValue((__bridge AXValueRef)a, kAXValueCGPointType, &origin));
+                if (!ok) {
+                    w = nil;
+                    return event;
+                }
+            }
+        }
+        tiled = mode == 1;
+        tracking = YES;
+        if (tiled && dragHandler(target, 1, p.x, p.y, resize) < 0) {
+            tracking = NO;
+            w = nil;
+            return event;
         }
         return NULL;
     }
-    if (w && type == kCGEventLeftMouseUp) {
-        if (tiled)
-            dragHandler(target, resize ? 2 : 1, p.x - start.x, p.y - start.y, size.width, size.height);
-        w = nil;
+    if (tracking && (type == kCGEventLeftMouseDragged || type == kCGEventLeftMouseUp)) {
+        BOOL end = type == kCGEventLeftMouseUp;
+        if (tiled) {
+            dragHandler(target, end ? 3 : 2, p.x, p.y, resize);
+        } else {
+            CGFloat dx = p.x - start.x, dy = p.y - start.y;
+            writeLatestFrame(w, resize, CGPointMake(origin.x + dx, origin.y + dy),
+                             CGSizeMake(MAX(180, size.width + dx), MAX(100, size.height + dy)));
+        }
+        if (end) {
+            tracking = NO;
+            w = nil;
+        }
         return NULL;
     }
     return event;

@@ -177,26 +177,46 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.sharedBootstrap?.controller = controller
         AppDelegate.sharedBootstrap?.updateCoordinator = updateCoordinator
 
-        HyprVStart { window, phase, dx, dy, width, height in
+        HyprVStart { window, phase, x, y, resize in
             MainActor.assumeIsolated {
-                guard let wm = AppDelegate.sharedBootstrap?.controller, wm.automationRefusal == nil,
-                      let entry = wm.workspaceManager.entry(forWindowId: Int(window)),
-                      wm.isManagedWindowDisplayable(entry) else { return -1 }
-                guard entry.mode == .tiling else { return 0 }
-                let token = entry.token
-                if phase == 1, max(abs(dx), abs(dy)) >= 45 {
-                    let direction: Direction = abs(dx) >= abs(dy)
-                        ? (dx > 0 ? .right : .left) : (dy > 0 ? .down : .up)
-                    _ = wm.performWindowAction(.moveColumn(.direction(direction)), on: token)
-                } else if phase == 2 {
-                    if abs(dx) >= 4 {
-                        _ = wm.performWindowAction(.setContainerPrimarySpan(.setFixed(max(180, width + dx))), on: token)
+                guard let wm = AppDelegate.sharedBootstrap?.controller else { return -1 }
+                let input = wm.mouseEventHandler
+                let point = CGPoint(x: x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - y)
+                if phase >= 2 {
+                    guard input.state.gestureOwnsWindowInteraction else { return -1 }
+                    if phase == 4 || wm.automationRefusal != nil {
+                        input.cancelActiveMouseInteraction()
+                    } else if input.state.isMoving {
+                        input.updateActiveMove(at: point)
+                        if phase == 3 { input.completeActiveMove(at: point) }
+                    } else if input.state.isResizing {
+                        input.updateManagedResize(at: point)
+                        if phase == 3 { input.completeActiveResize() }
                     }
-                    if abs(dy) >= 4 {
-                        _ = wm.performWindowAction(.setWindowSecondarySpan(.setFixed(max(100, height + dy))), on: token)
-                    }
+                    return 1
                 }
-                return 1
+                guard wm.automationRefusal == nil, !wm.isSystemModalFocusActive,
+                      let entry = wm.workspaceManager.entry(forWindowId: Int(window)),
+                      wm.isManagedWindowDisplayable(entry), entry.target.hostedMetadata?.role.parent == nil else { return -1 }
+                guard entry.mode == .tiling else { return 0 }
+                if phase == 0 { return 1 }
+                guard !input.state.isMoving, !input.state.isResizing else { return -1 }
+                let ws = entry.workspaceId
+                let began: Bool
+                if wm.workspaceManager.activeLayoutKind(for: ws) == .dwindle {
+                    guard let engine = wm.dwindleEngine else { return -1 }
+                    began = resize
+                        ? input.beginDwindleResize(token: entry.token, engine: engine, wsId: ws, at: point,
+                                                  edgePolicy: .nearestMovable, source: .trackpadGesture)
+                        : input.beginDwindleGestureMove(token: entry.token, engine: engine, wsId: ws, at: point)
+                } else {
+                    guard let engine = wm.niriEngine, let node = engine.findNode(for: entry.token, in: ws)
+                    else { return -1 }
+                    began = resize
+                        ? input.beginNiriResize(window: node, engine: engine, wsId: ws, at: point, source: .trackpadGesture)
+                        : input.beginNiriGestureMove(window: node, engine: engine, wsId: ws, at: point)
+                }
+                return began ? 1 : -1
             }
         }
 
