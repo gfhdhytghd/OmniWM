@@ -9,8 +9,8 @@ term)
  echo $$ > term.pid
  export XDG_RUNTIME_DIR="${TMPDIR%/}"
  cd "$HOME"
- exec /Applications/kitty.app/Contents/MacOS/kitty +kitten panel --edge=none --layer=top --focus-policy=on-demand \
-   --columns=1056px --lines=201px --margin-top=60 -o macos_ns_window_layer=NSFloatingWindowLevel \
+ exec /Applications/kitty.app/Contents/MacOS/kitty --title 'HyprV Drop' \
+   -o initial_window_width=1080 -o initial_window_height=225 \
    -o remember_window_size=no -o hide_window_decorations=titlebar-only;;
 calendar)
  echo $$ > calendar.pid
