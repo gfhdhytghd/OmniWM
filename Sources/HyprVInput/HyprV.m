@@ -24,7 +24,10 @@ static void command(NSArray *args) {
         [@[ @"command" ] arrayByAddingObjectsFromArray:args]);
 }
 static NSRunningApplication *panel(NSString *key) {
-    int pid = [[NSString stringWithContentsOfFile:path([key stringByAppendingString:@".pid"])
+    NSString *pidFile = [key stringByAppendingString:@".pid"];
+    if ([key isEqual:@"hub"] && [NSFileManager.defaultManager fileExistsAtPath:path(@"hub-window.pid")])
+        pidFile = @"hub-window.pid";
+    int pid = [[NSString stringWithContentsOfFile:path(pidFile)
                                          encoding:NSUTF8StringEncoding
                                             error:nil] intValue];
     if (pid < 2)
@@ -66,6 +69,8 @@ static void later(double t, dispatch_block_t b) {
                    b);
 }
 static void place(NSString *key, int tries) {
+    // The workspace knows its real usable area. Only Luau places these panels.
+    if (![key isEqual:@"term"]) return;
     NSRunningApplication *app = panel(key);
     id w = AXIsProcessTrusted() ? win(app) : nil;
     if (!AXIsProcessTrusted())
@@ -84,16 +89,10 @@ static void place(NSString *key, int tries) {
         if (NSPointInRect(NSEvent.mouseLocation, s.frame))
             screen = s;
     NSRect r = screen.frame;
-    BOOL side = [key isEqual:@"hub"];
-    CGFloat width = MIN(NSWidth(r) - 20, side ? 360 : 1080);
-    CGFloat height =
-        MIN(NSHeight(r) - 72, side ? NSHeight(r) : ([key isEqual:@"term"] ? 225 : NSHeight(r) * .6));
-    if ([key isEqual:@"calendar"])
-        width = NSWidth(r) * .592;
-    CGPoint pt = CGPointMake(side ? NSMaxX(r) - width - 10 : NSMidX(r) - width / 2,
+    CGFloat width = MIN(NSWidth(r) - 20, 1080);
+    CGFloat height = MIN(NSHeight(r) - 72, 225);
+    CGPoint pt = CGPointMake(NSMidX(r) - width / 2,
                              NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(r) + 60);
-    if ([key isEqual:@"calendar"])
-        pt.x = NSMinX(r) + NSWidth(r) * .4;
     frame(w, pt, CGSizeMake(width, height));
 }
 static BOOL hasRealWindow(pid_t pid) {
