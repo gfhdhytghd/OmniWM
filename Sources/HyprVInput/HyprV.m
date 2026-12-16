@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #import "HyprVInput.h"
 static HyprVDrag dragHandler;
+static HyprVBringPanel bringPanel;
+void HyprVSetPanelHandler(HyprVBringPanel handler) { bringPanel = handler; }
 #import <ApplicationServices/ApplicationServices.h>
 #import <Cocoa/Cocoa.h>
 #import <dlfcn.h>
@@ -111,8 +113,17 @@ static BOOL hasRealWindow(pid_t pid) {
 static NSMutableSet *starting;
 static void toggle(NSString *key) {
     NSRunningApplication *app = panel(key);
-    if ([key isEqual:@"calendar"]) {
+    if ([key isEqual:@"calendar"])
         app = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.iCal"].firstObject;
+    // Assign before unhide/activation so focus cannot navigate to the old workspace.
+    BOOL brought = app && bringPanel && bringPanel(app.processIdentifier);
+    if (brought) {
+        if (app.hidden) [app unhide];
+        [app activateWithOptions:0];
+        later(.22, ^{ place(key, 5); });
+        return;
+    }
+    if ([key isEqual:@"calendar"]) {
         if (app && !app.hidden && hasRealWindow(app.processIdentifier)) {
             [app hide];
         } else {

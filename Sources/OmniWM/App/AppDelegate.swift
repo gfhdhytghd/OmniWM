@@ -177,6 +177,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.sharedBootstrap?.controller = controller
         AppDelegate.sharedBootstrap?.updateCoordinator = updateCoordinator
 
+        HyprVSetPanelHandler { pid in
+            MainActor.assumeIsolated {
+                guard let wm = AppDelegate.sharedBootstrap?.controller,
+                      wm.automationRefusal == nil, !wm.isSystemModalFocusActive,
+                      let monitor = wm.monitorForInteraction(),
+                      let destination = wm.workspaceManager.activeWorkspaceOrFirst(on: monitor.id)
+                else { return false }
+                let panels = wm.workspaceManager.entries(forPid: pid).filter {
+                    $0.mode == .floating && $0.target.hostedMetadata?.role.parent == nil
+                }
+                guard panels.count == 1, let panel = panels.first,
+                      panel.workspaceId != destination.id else { return false }
+                let source = panel.workspaceId
+                wm.reassignManagedWindow(panel.token, to: destination.id)
+                wm.layoutRefreshController.requestImmediateRelayout(
+                    reason: .workspaceTransition, affectedWorkspaceIds: [source, destination.id]
+                )
+                return true
+            }
+        }
         HyprVStart { window, phase, x, y, resize in
             MainActor.assumeIsolated {
                 guard let wm = AppDelegate.sharedBootstrap?.controller else { return -1 }
