@@ -44,6 +44,19 @@ final class FocusNotificationDispatcher {
 
     init(controller: WMController) {
         self.controller = controller
+        NotificationCenter.default.addObserver(self, selector: #selector(syncFloatingOrder),
+            name: Notification.Name("HyprVRefreshOrder"), object: nil)
+    }
+
+    @objc private func syncFloatingOrder() {
+        guard HyprVEnabled(), let controller, controller.automationRefusal == nil,
+              !controller.isLockScreenActive,
+              let id = controller.interactionWorkspaceProjection().workspace?.id else { return }
+        let manager = controller.workspaceManager
+        let floats = manager.floatingEntries(in: id)
+            .filter { manager.isFloatingWindowDisplayable($0) }.map { String($0.windowId) }
+        let tiles = manager.tiledEntries(in: id).map { String($0.windowId) }
+        HyprVRestack("order:" + tiles.joined(separator: ",") + ":" + floats.joined(separator: ","))
     }
 
     @discardableResult
@@ -57,18 +70,7 @@ final class FocusNotificationDispatcher {
 
         let focusChanged = notifyWindowFocusIfNeeded(controller: controller)
         let workspaceChanged = notifyWorkspaceIfNeeded(currentWorkspaceId, controller: controller)
-        if HyprVEnabled(), focusChanged || workspaceChanged, let id = currentWorkspaceId,
-           controller.automationRefusal == nil {
-            let manager = controller.workspaceManager
-            let floats = manager.floatingEntries(in: id)
-                .filter { manager.isFloatingWindowDisplayable($0) }.map { String($0.windowId) }
-            if !floats.isEmpty {
-                let tiles = manager.tiledEntries(in: id).map { String($0.windowId) }
-                if !tiles.isEmpty {
-                    HyprVRestack("order:" + tiles.joined(separator: ",") + ":" + floats.joined(separator: ","))
-                }
-            }
-        }
+        if focusChanged || workspaceChanged { syncFloatingOrder() }
         let monitorChanged = notifyMonitorIfNeeded(currentMonitorId, controller: controller)
 
         return ChangeSet(

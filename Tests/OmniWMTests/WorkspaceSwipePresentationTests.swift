@@ -276,13 +276,13 @@ final class WorkspaceSwipePresentationTests: XCTestCase {
                     let destinationOffset = flight.offset(destination: true)
                     switch axis {
                     case .horizontal:
-                        let distance = monitor.visibleFrame.width * 1.1 / 2
+                        let distance = monitor.visibleFrame.width / 2
                         XCTAssertEqual(sourceOffset.dy, 0)
                         XCTAssertEqual(destinationOffset.dy, 0)
                         XCTAssertEqual(sourceOffset.dx, next ? -distance : distance)
                         XCTAssertEqual(destinationOffset.dx, next ? distance : -distance)
                     case .vertical:
-                        let distance = monitor.visibleFrame.height * 1.1 / 2
+                        let distance = monitor.visibleFrame.height / 2
                         XCTAssertEqual(sourceOffset.dx, 0)
                         XCTAssertEqual(destinationOffset.dx, 0)
                         XCTAssertEqual(sourceOffset.dy, next ? distance : -distance)
@@ -1308,7 +1308,7 @@ final class WorkspaceSwipePresentationTests: XCTestCase {
         let flight = try XCTUnwrap(swipe.flight)
         XCTAssertEqual(flight.destination.id, last)
         XCTAssertNotEqual(flight.destination.id, source)
-        XCTAssertEqual(flight.offset(destination: true).dy, monitor.visibleFrame.height * 1.1)
+        XCTAssertEqual(flight.offset(destination: true).dy, monitor.visibleFrame.height)
         swipe.cancel(reason: "test-complete")
     }
 

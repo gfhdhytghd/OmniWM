@@ -68,7 +68,7 @@ extension WorkspaceSwipePresentation {
         }
 
         var stride: CGFloat {
-            (axis == .horizontal ? preparation.frame.width : preparation.frame.height) * 1.1
+            axis == .horizontal ? preparation.frame.width : preparation.frame.height
         }
 
         func offset(destination: Bool) -> CGVector {

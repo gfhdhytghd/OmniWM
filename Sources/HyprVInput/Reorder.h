@@ -40,9 +40,11 @@ static void raiseWithoutFocus(NSString *request) {
     id focused = attr(owner, kAXFocusedWindowAttribute);
     CFRelease(owner);
     CGWindowID active = 0;
-    if (hasModalChild((__bridge AXUIElementRef)focused) ||
+    if (!focused || [attr((__bridge AXUIElementRef)focused, kAXModalAttribute) boolValue] ||
         _AXUIElementGetWindow((__bridge AXUIElementRef)focused, &active) != kAXErrorSuccess ||
         ![tiles containsObject:@(active).stringValue]) return;
+    for (id child in attr((__bridge AXUIElementRef)focused, kAXChildrenAttribute))
+        if ([attr((__bridge AXUIElementRef)child, kAXRoleAttribute) isEqual:@"AXSheet"]) return;
     for (NSDictionary *entry in behind.reverseObjectEnumerator) {
         pid_t pid = [entry[@"kCGWindowOwnerPID"] intValue];
         if (pid == front.processIdentifier ||
@@ -59,20 +61,25 @@ static void raiseWithoutFocus(NSString *request) {
                 wid != [entry[@"kCGWindowNumber"] unsignedIntValue])
                 continue;
             AXUIElementSetMessagingTimeout(el, .1);
-            if (!hasModalChild(el)) AXUIElementPerformAction(el, kAXRaiseAction);
+            if (!hasModalChild(el)) {
+                AXError result = AXUIElementPerformAction(el, kAXRaiseAction);
+                if (result != kAXErrorSuccess) NSLog(@"HyprV raise %u: %d", wid, result);
+            }
             break;
         }
     }
 }
+static void refreshFloatingOrder(void) {
+    [NSNotificationCenter.defaultCenter postNotificationName:@"HyprVRefreshOrder" object:nil];
+}
 static void scheduleOrder(NSString *key) {
     static NSUInteger latest;
+    static dispatch_queue_t queue;
+    if (!queue) queue = dispatch_queue_create("app.hyprv.order", DISPATCH_QUEUE_SERIAL);
     NSUInteger ticket = ++latest;
-    later(.04, ^{
-      if (ticket == latest)
-          raiseWithoutFocus(key);
-    });
-    later(.32, ^{
-      if (ticket == latest)
-          raiseWithoutFocus(key);
+    if ([key hasSuffix:@":"]) return;
+    later(.025, ^{
+        if (ticket != latest) return;
+        dispatch_async(queue, ^{ @autoreleasepool { raiseWithoutFocus(key); } });
     });
 }

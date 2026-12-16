@@ -284,6 +284,8 @@ void HyprVStart(HyprVDrag handler) {
     if ([NSRunningApplication runningApplicationsWithBundleIdentifier:@"app.hyprv.input"].count)
         return;
     dragHandler = handler;
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { refreshFloatingOrder(); }];
     starting = [NSMutableSet set];
     int n = listenTouches();
     [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved

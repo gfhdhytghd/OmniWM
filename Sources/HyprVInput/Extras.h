@@ -36,6 +36,8 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         CGEventTapEnable(tap, true);
         return event;
     }
+    if (type == kCGEventLeftMouseDown || type == kCGEventLeftMouseUp)
+        dispatch_async(dispatch_get_main_queue(), ^{ refreshFloatingOrder(); });
     CGEventFlags flags = CGEventGetFlags(event);
     BOOL opt = flags & kCGEventFlagMaskAlternate, shift = flags & kCGEventFlagMaskShift;
     CGPoint p = CGEventGetLocation(event);
