@@ -6,7 +6,8 @@ import Foundation
 
 extension MouseEventHandler {
     func beginNiriGestureMove(
-        window: NiriWindow, engine: NiriLayoutEngine, wsId: WorkspaceDescriptor.ID, at location: CGPoint
+        window: NiriWindow, engine: NiriLayoutEngine, wsId: WorkspaceDescriptor.ID, at location: CGPoint,
+        usesPointerDropZones: Bool = false
     ) -> Bool {
         guard let controller, liveDragSession == nil, let context = liveColumnContext(for: wsId)
         else { return false }
@@ -17,7 +18,8 @@ extension MouseEventHandler {
             for: wsId, committingIf: { $0 },
             { viewport in
                 engine.liveColumnMoveBegin(
-                    windowId: window.id, windowToken: window.token, canCarry: true, context: context, state: &viewport
+                    windowId: window.id, windowToken: window.token, canCarry: true, usesPointerDropZones: usesPointerDropZones,
+                    context: context, state: &viewport
                 )
             }
         )

@@ -205,8 +205,7 @@ static void swipe(int n, float dx, float dy, BOOL opt) {
         action(vert ? @"term" : @"hub");
     else if (n == 3 && vert)
         action(@"calendar");
-    else if (n == 3)
-        command(@[ @"move-column", dx > 0 ? @"right" : @"left" ]);
+
     else if (n == 4 && opt && vert)
         action(@"overview");
     else if (n == 4 && opt)
@@ -216,7 +215,15 @@ static int fingers(void *dev, Touch *t, int n, double time, int f) {
     static int count;
     static double began, blocked;
     static float x, y;
-    static BOOL fired, opt;
+    static BOOL fired, opt, moving;
+    static float lastX, lastY;
+    if (moving && n != 3) {
+        moving = NO;
+        BOOL cancelled = n > 3;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            dragHandler(0, cancelled ? 9 : 8, 0, 0, false);
+        });
+    }
     if (n < 3) {
         count = 0;
         return 0;
@@ -238,6 +245,20 @@ static int fingers(void *dev, Touch *t, int n, double time, int f) {
         fired = NO;
         opt = (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
                kCGEventFlagMaskAlternate) != 0;
+        return 0;
+    }
+    if (n == 3 && opt && !fired && time - began > .04 &&
+        fabs(a - x) > .035 && fabs(a - x) > fabs(b - y)) {
+        moving = fired = YES;
+        lastX = lastY = 0;
+        dispatch_async(dispatch_get_main_queue(), ^{ dragHandler(0, 6, 0, 0, false); });
+    }
+    if (moving) {
+        float dx = a - x, dy = b - y;
+        if (fabs(dx - lastX) > .15 || fabs(dy - lastY) > .15) return 0;
+        lastX = dx;
+        lastY = dy;
+        dispatch_async(dispatch_get_main_queue(), ^{ dragHandler(0, 7, dx, dy, false); });
         return 0;
     }
     if (!fired && time > blocked && time - began > .04 && time - began < 1.2 &&

@@ -17,7 +17,8 @@ extension NiriLayoutEngine {
         direction: Direction,
         context: NiriInteractionContext,
         state: inout ViewportState,
-        allowEdgeWrap: Bool = true
+        allowEdgeWrap: Bool = true,
+        scrollingPointerY: CGFloat? = nil
     ) -> NiriStackResult {
         assertSanctionedMutation()
         guard direction == .left || direction == .right else { return .unchanged }
@@ -29,17 +30,18 @@ extension NiriLayoutEngine {
         }
 
         let visibleMembers = projectedWindows(in: currentColumn, workspaceId: context.workspaceId)
-        if visibleMembers.count > 1 {
+        let columns = projectedColumns(in: context.workspaceId)
+        guard let index = columns.firstIndex(where: { $0.column === currentColumn }) else { return .unchanged }
+        let adjacent = index + (direction == .right ? 1 : -1)
+        if visibleMembers.count > 1 && (scrollingPointerY == nil || !columns.indices.contains(adjacent)) {
             return expelWindow(window, to: direction, context: context, state: &state) ? .changed : .unchanged
         }
 
-        let projectedColumns = projectedColumns(in: context.workspaceId)
-        guard let currentIdx = projectedColumns.firstIndex(where: { $0.column === currentColumn }) else {
-            return .unchanged
-        }
+        let projectedColumns = columns
+        let currentIdx = index
         let step = (direction == .right) ? 1 : -1
         let neighborIdx: Int
-        if allowEdgeWrap {
+        if allowEdgeWrap && scrollingPointerY == nil {
             guard let wrappedIdx = wrapIndex(
                 currentIdx + step,
                 total: projectedColumns.count,
@@ -66,7 +68,7 @@ extension NiriLayoutEngine {
 
         transferConsumedWindow(
             window, from: (currentColumn, projectedColumns[currentIdx].durableIndex),
-            into: (neighbor.column, direction), context: context, state: &state
+            into: (neighbor.column, direction), context: context, state: &state, pointerY: scrollingPointerY
         )
         return .changed
     }
@@ -115,12 +117,22 @@ extension NiriLayoutEngine {
         from source: (column: NiriContainer, index: Int),
         into target: (column: NiriContainer, enteringFrom: Direction),
         context: NiriInteractionContext,
-        state: inout ViewportState
+        state: inout ViewportState,
+        pointerY: CGFloat? = nil
     ) {
         let (currentColumn, currentIdx) = source
         let targetColumn = target.column
 
-        let targetInsertionPolicy: TargetColumnInsertionPolicy = target.enteringFrom == .down ? .append : .visualBottom
+        var targetInsertionPolicy: TargetColumnInsertionPolicy = target.enteringFrom == .down ? .append : .visualBottom
+        // AppKit and the column child list both count from the bottom.
+        if let pointerY, !targetColumn.isTabbed {
+            let children = targetColumn.windowNodes
+            let index = children.firstIndex { child in
+                guard let frame = child.renderedFrame ?? child.frame else { return false }
+                return frame.maxY >= pointerY
+            } ?? max(0, children.count - 1)
+            targetInsertionPolicy = .atIndex(index)
+        }
 
         let snapshot = prepareColumnMutation(context: context)
         let cols = columns(in: context.workspaceId)

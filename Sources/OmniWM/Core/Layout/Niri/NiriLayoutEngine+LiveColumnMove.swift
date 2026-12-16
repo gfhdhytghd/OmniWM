@@ -10,6 +10,7 @@ extension NiriLayoutEngine {
         windowToken: WindowToken,
         pullsTab: Bool = false,
         canCarry: Bool = false,
+        usesPointerDropZones: Bool = false,
         context: NiriInteractionContext,
         state: inout ViewportState
     ) -> Bool {
@@ -49,6 +50,7 @@ extension NiriLayoutEngine {
             homeColumnId: column.id,
             isWholeColumn: isWholeColumn,
             pullsTab: pullsTab,
+            usesPointerDropZones: usesPointerDropZones,
             home: inStack ? .stackSlot : .origin,
             homeSlotIndex: index,
             originalSlot: .init(of: column, at: index, windowSizing: windowSizing),

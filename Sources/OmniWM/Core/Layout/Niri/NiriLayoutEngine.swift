@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import HyprVInput
 
 final class NiriLayoutEngine {
     enum NewContainerSizingPolicy {
@@ -148,7 +149,14 @@ final class NiriLayoutEngine {
 
     var defaultContainerPrimarySpan: CGFloat? = 0.5
 
-    init(visibleContainerCount: Int = 2, infiniteLoop: Bool = false) {
+    let isHyprVEnabled: () -> Bool
+
+    init(
+        visibleContainerCount: Int = 2,
+        infiniteLoop: Bool = false,
+        isHyprVEnabled: @escaping () -> Bool = { HyprVEnabled() }
+    ) {
+        self.isHyprVEnabled = isHyprVEnabled
         self.visibleContainerCount = max(1, min(5, visibleContainerCount))
         self.infiniteLoop = infiniteLoop
     }

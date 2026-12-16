@@ -6,6 +6,7 @@ import Foundation
 import QuartzCore
 
 final class NiriWindow: NiriNode {
+    var gestureDisplacement = CGPoint.zero
     var token: WindowToken
 
     var sizingMode: SizingMode = .normal

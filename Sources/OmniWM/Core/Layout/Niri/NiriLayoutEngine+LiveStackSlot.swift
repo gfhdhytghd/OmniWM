@@ -31,6 +31,12 @@ extension NiriLayoutEngine {
         at x: CGFloat,
         move: LiveColumnMove
     ) -> LiveColumnMove.Side? {
+        if move.usesPointerDropZones {
+            let inset = placed.width * MoveConfiguration.livePointerDropEdgeShare
+            if x <= placed.minX + inset { return .before }
+            if x >= placed.maxX - inset { return .after }
+            return nil
+        }
         let inset = !move.pullsTab
             ? placed.width * max(0, 0.5 - MoveConfiguration.liveStackLeaveOutsideShare)
             : 0

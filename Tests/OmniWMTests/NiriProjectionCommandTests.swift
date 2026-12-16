@@ -10,6 +10,54 @@ final class NiriProjectionCommandTests: XCTestCase {
     private let workingFrame = CGRect(x: 0, y: 0, width: 1200, height: 800)
     private let gap: CGFloat = 12
 
+    func testHyprVSingleStackFillsAvailableWidthWithoutChangingSavedWidth() throws {
+        var hyprVEnabled = false
+        let engine = NiriLayoutEngine(isHyprVEnabled: { hyprVEnabled })
+        engine.policies.fitsVisibleContainerCount = false
+        let workspaceId = WorkspaceDescriptor.ID()
+        let first = engine.addWindow(
+            token: WindowToken(pid: 710, windowId: 1), to: workspaceId, afterSelection: nil
+        )
+        let second = engine.addWindow(
+            token: WindowToken(pid: 711, windowId: 2), to: workspaceId, afterSelection: first.id
+        )
+        let stack = try XCTUnwrap(engine.findColumn(containing: first, in: workspaceId))
+        var state = ViewportState(selectedNodeId: first.id)
+        XCTAssertTrue(consume(second, into: stack, engine: engine, workspaceId: workspaceId, state: &state))
+        stack.width = .proportion(0.5)
+        stack.cachedWidth = 0
+
+        func width(of window: NiriWindow, excluding tokens: Set<WindowToken> = []) throws -> CGFloat {
+            let layout = engine.calculateLayoutWithVisibility(
+                state: state, workspaceId: workspaceId, monitorFrame: workingFrame,
+                gaps: (horizontal: gap, vertical: gap), orientation: .horizontal, excludedTokens: tokens
+            )
+            return try XCTUnwrap(layout.frames[window.token]).width
+        }
+
+        let ordinaryWidth = try width(of: first)
+        XCTAssertLessThan(ordinaryWidth, workingFrame.width - 2 * gap)
+
+        hyprVEnabled = true
+        XCTAssertEqual(try width(of: first), workingFrame.width - 2 * gap)
+        XCTAssertEqual(try width(of: second), workingFrame.width - 2 * gap)
+        XCTAssertEqual(stack.width, .proportion(0.5))
+
+        first.constraints = WindowSizeConstraints(
+            minSize: CGSize(width: 1, height: 1),
+            maxSize: CGSize(width: 900, height: 0), isFixed: false
+        )
+        XCTAssertEqual(try width(of: first), 900)
+        XCTAssertEqual(try width(of: second), 900)
+
+        let third = engine.addWindow(
+            token: WindowToken(pid: 712, windowId: 3), to: workspaceId, afterSelection: first.id
+        )
+        XCTAssertEqual(try width(of: first), ordinaryWidth)
+        XCTAssertEqual(try width(of: first, excluding: [third.token]), 900)
+        XCTAssertEqual(stack.width, .proportion(0.5))
+    }
+
     func testAlignColumnMatchesEquivalentVisibleTree() {
         for alignment in [ColumnAlignment.left, .right] {
             let projected = makeColumnFixture(includeHidden: true)

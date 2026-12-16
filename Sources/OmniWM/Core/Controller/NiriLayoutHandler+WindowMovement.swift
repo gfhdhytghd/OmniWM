@@ -2,6 +2,7 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import AppKit
+import HyprVInput
 import Foundation
 import QuartzCore
 
@@ -60,7 +61,8 @@ extension NiriLayoutHandler {
         state: inout ViewportState
     ) -> NiriStructuralMutation? {
         let allowEdgeWrap = !ctx.controller.settings.focus.moveCrossesMonitorAtEdge
-        let stacksIntoColumn = ctx.controller.settings.niri.moveWindowStacksIntoColumn
+        let scrolling = HyprVEnabled() && ctx.orientation == .horizontal && (direction == .left || direction == .right)
+        let stacksIntoColumn = scrolling || ctx.controller.settings.niri.moveWindowStacksIntoColumn
         let movesAcrossContainers = direction.primaryStep(for: ctx.orientation) != nil
         if !stacksIntoColumn, movesAcrossContainers,
            let column = ctx.engine.findColumn(containing: ctx.windowNode, in: ctx.wsId),
@@ -81,16 +83,21 @@ extension NiriLayoutHandler {
         let motion = ctx.orientation == .vertical && movesAcrossContainers
             ? MotionSnapshot.disabled
             : ctx.motion
-        switch ctx.engine.moveWindow(
+        let result = scrolling ? ctx.engine.consumeOrExpelWindow(
+            ctx.windowNode, direction: direction, context: ctx.interactionContext(motion: motion),
+            state: &state, allowEdgeWrap: false, scrollingPointerY: NSEvent.mouseLocation.y
+        ) : ctx.engine.moveWindow(
             ctx.windowNode,
             direction: direction,
             context: ctx.interactionContext(motion: motion),
             state: &state,
             allowEdgeWrap: allowEdgeWrap
-        ) {
+        )
+        switch result {
         case .changed:
             break
         case let .lacksRoom(neighbor):
+            if scrolling { return nil }
             return swapColumn(withColumnAt: neighbor, in: ctx, state: &state)
         case .unchanged:
             return nil

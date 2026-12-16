@@ -14,6 +14,16 @@ extension NiriLayoutEngine {
         assertSanctionedMutation()
         guard var move = liveColumnMove, move.workspaceId == context.workspaceId else { return false }
         restoreWidenedLiveColumn(move.carry?.widenedColumn)
+        if move.usesPointerDropZones, let cursor {
+            // A release can arrive before hover dwell or immediately after leaving a stack.
+            _ = liveColumnMoveUpdate(cursor: cursor, at: 0, immediate: true, context: context, state: &state)
+            if let updated = liveColumnMove,
+               (move.home == .stackSlot && updated.home != .stackSlot)
+               || (move.landing != nil && updated.landing == nil) {
+                _ = liveColumnMoveUpdate(cursor: cursor, at: 0, immediate: true, context: context, state: &state)
+            }
+            move = liveColumnMove ?? move
+        }
         let overLanding = move.landing != nil
         if overLanding || move.home == .stackSlot {
             return endLiveMoveInPlace(
@@ -24,7 +34,7 @@ extension NiriLayoutEngine {
                 state: &state
             )
         }
-        if let cursor {
+        if let cursor, !move.usesPointerDropZones {
             _ = liveColumnMoveUpdate(cursor: cursor, at: 0, immediate: true, context: context, state: &state)
             move = liveColumnMove ?? move
         }

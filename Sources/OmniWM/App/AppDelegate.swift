@@ -180,6 +180,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         HyprVStart { window, phase, x, y, resize in
             MainActor.assumeIsolated {
                 guard let wm = AppDelegate.sharedBootstrap?.controller else { return -1 }
+                if phase >= 6 {
+                    HyprVSwipeMove.shared.handle(wm, phase: phase, x: x, y: y)
+                    return 1
+                }
                 let input = wm.mouseEventHandler
                 let point = CGPoint(x: x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - y)
                 if (2 ... 4).contains(phase) {
@@ -232,7 +236,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                     began = resize
                         ? input.beginNiriResize(window: node, engine: engine, wsId: ws, at: point, source: .trackpadGesture)
-                        : input.beginNiriGestureMove(window: node, engine: engine, wsId: ws, at: point)
+                        : input.beginNiriGestureMove(window: node, engine: engine, wsId: ws, at: point, usesPointerDropZones: true)
                 }
                 return began ? 1 : -1
             }

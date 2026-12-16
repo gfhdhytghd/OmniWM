@@ -4,7 +4,16 @@ static CFMachPortRef tap;
 static id managedDragElement;
 void HyprVSetDragElement(void *element) { managedDragElement = (__bridge id)element; }
 // A slow AX client must not accumulate a FIFO of stale pointer coordinates.
-static void writeLatestFrame(id window, BOOL resize, CGPoint position, CGSize size) {
+static CGRect resizedBounds(CGPoint origin, CGSize size, CGPoint start, CGPoint point) {
+    BOOL left = start.x < origin.x + size.width / 2;
+    BOOL top = start.y < origin.y + size.height / 2;
+    CGFloat width = MAX(MIN(180, size.width), size.width + (left ? start.x - point.x : point.x - start.x));
+    CGFloat height = MAX(MIN(100, size.height), size.height + (top ? start.y - point.y : point.y - start.y));
+    return CGRectMake(origin.x + (left ? size.width - width : 0),
+                      origin.y + (top ? size.height - height : 0), width, height);
+}
+static void writeLatestFrame(id window, BOOL resize, CGPoint position, CGSize size,
+                             BOOL left, BOOL top, BOOL end) {
     static dispatch_queue_t queue;
     static atomic_ulong sequence;
     if (!queue)
@@ -20,7 +29,26 @@ static void writeLatestFrame(id window, BOOL resize, CGPoint position, CGSize si
       AXUIElementSetAttributeValue((__bridge AXUIElementRef)window,
                                    resize ? kAXSizeAttribute : kAXPositionAttribute, value);
       CFRelease(value);
+      if (resize && (left || top)) {
+          CGPoint adjusted = position;
+          if (end) {
+              id result = attr((__bridge AXUIElementRef)window, kAXSizeAttribute);
+              CGSize actual;
+              if (result && AXValueGetValue((__bridge AXValueRef)result, kAXValueCGSizeType, &actual)) {
+                  if (left) adjusted.x += size.width - actual.width;
+                  if (top) adjusted.y += size.height - actual.height;
+              }
+          }
+          AXValueRef pos = AXValueCreate(kAXValueCGPointType, &adjusted);
+          if (pos) {
+              AXUIElementSetAttributeValue((__bridge AXUIElementRef)window, kAXPositionAttribute, pos);
+              CFRelease(pos);
+          }
+      }
     });
+}
+void HyprVSlideFloat(void *element, double x, double y) {
+    writeLatestFrame((__bridge id)element, NO, CGPointMake(x, y), CGSizeZero, NO, NO, NO);
 }
 static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *data) {
     static CGWindowID target;
@@ -29,7 +57,7 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     static CGSize size;
     static BOOL resize, tiled;
     static BOOL tracking, pendingAxis;
-    static double last;
+    static double last, lastDraw;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         if (tiled && tracking)
             dragHandler(target, 4, 0, 0, resize);
@@ -60,6 +88,7 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     }
     if (type == kCGEventLeftMouseDown && opt &&
         !(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
+        lastDraw = 0;
         start = p;
         resize = shift;
         tracking = pendingAxis = NO;
@@ -102,10 +131,10 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
                 return event;
             }
             if (mode == 0) {
-                id a = attr(el, resize ? kAXSizeAttribute : kAXPositionAttribute);
-                BOOL ok =
-                    a && (resize ? AXValueGetValue((__bridge AXValueRef)a, kAXValueCGSizeType, &size)
-                                 : AXValueGetValue((__bridge AXValueRef)a, kAXValueCGPointType, &origin));
+                id pos = attr(el, kAXPositionAttribute);
+                id dimensions = resize ? attr(el, kAXSizeAttribute) : nil;
+                BOOL ok = pos && AXValueGetValue((__bridge AXValueRef)pos, kAXValueCGPointType, &origin) &&
+                    (!resize || (dimensions && AXValueGetValue((__bridge AXValueRef)dimensions, kAXValueCGSizeType, &size)));
                 if (!ok) {
                     w = nil;
                     return event;
@@ -125,22 +154,31 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         BOOL end = type == kCGEventLeftMouseUp;
         if (pendingAxis) {
             CGFloat dx = fabs(p.x - start.x), dy = fabs(p.y - start.y);
-            if (MAX(dx, dy) < 4) {
+            if (MAX(dx, dy) < 4 || (MAX(dx, dy) < 12 && MAX(dx, dy) < 1.5 * MIN(dx, dy))) {
                 if (end) tracking = tiled = pendingAxis = NO;
                 return NULL;
             }
             pendingAxis = NO;
-            if (dragHandler(target, dy > dx ? 5 : 1, start.x, start.y, false) < 0) {
+            if (dragHandler(target, dy > dx * 1.3 ? 5 : 1, start.x, start.y, false) < 0) {
                 tracking = tiled = NO;
                 return NULL;
             }
         }
         if (tiled) {
+            // Bound expensive stack layout solves to display cadence. Always flush mouse-up.
+            double now = NSProcessInfo.processInfo.systemUptime;
+            if (!end && now - lastDraw < .0075) return NULL;
+            lastDraw = now;
             dragHandler(target, end ? 3 : 2, p.x, p.y, resize);
         } else {
             CGFloat dx = p.x - start.x, dy = p.y - start.y;
-            writeLatestFrame(w, resize, CGPointMake(origin.x + dx, origin.y + dy),
-                             CGSizeMake(MAX(180, size.width + dx), MAX(100, size.height + dy)));
+            if (resize) {
+                CGRect rect = resizedBounds(origin, size, start, p);
+                writeLatestFrame(w, YES, rect.origin, rect.size,
+                                 start.x < origin.x + size.width / 2, start.y < origin.y + size.height / 2, end);
+            } else {
+                writeLatestFrame(w, NO, CGPointMake(origin.x + dx, origin.y + dy), CGSizeZero, NO, NO, end);
+            }
         }
         if (end) {
             tracking = NO;

@@ -358,7 +358,7 @@ extension NiriLayoutEngine {
         )
     }
 
-    private func constrainedProjectedPrimarySpan(
+    func constrainedProjectedPrimarySpan(
         _ span: CGFloat, of column: borrowing NiriContainer,
         windows: borrowing Span<NiriWindow>, geometry: NiriSizingGeometry
     ) -> CGFloat {

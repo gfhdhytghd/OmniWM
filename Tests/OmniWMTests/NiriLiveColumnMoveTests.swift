@@ -1677,6 +1677,83 @@ final class NiriLiveColumnMoveTests: XCTestCase {
         XCTAssertEqual(fixture.order(), [fixture.tokens[1], fixture.tokens[0]])
     }
 
+    func testPointerDropStackingUsesTheMiddleFortyPercentAndTheTargetWindowMidpoint() throws {
+        for share in [0.29, 0.31, 0.69, 0.71] {
+            var fixture = makeFixture(widths: [0.25, 0.25], activeIndex: 0)
+            let dragged = fixture.window(0)
+            let target = fixture.stripColumn(holding: 1)
+            XCTAssertTrue(fixture.engine.liveColumnMoveBegin(
+                windowId: dragged.id,
+                windowToken: dragged.token,
+                usesPointerDropZones: true,
+                context: fixture.context,
+                state: &fixture.state
+            ))
+            let move = try XCTUnwrap(fixture.engine.liveColumnMove)
+            let primary = target.minX + target.width * share
+            for upper in [false, true] {
+                let cursor = CGPoint(x: primary, y: fixture.frame.minY + fixture.frame.height * (upper ? 0.75 : 0.25))
+                let expected: LiveColumnMove.StackChoice = share > 0.3 && share < 0.7
+                    ? .land(.init(columnId: target.column.id, targetWindowId: fixture.window(1).id, above: upper))
+                    : .home
+                XCTAssertEqual(fixture.engine.liveCentreChoice(
+                    cursor: cursor, strip: fixture.strip(), move: move, context: fixture.context
+                ), expected, "share=\(share), upper=\(upper)")
+            }
+        }
+    }
+
+    func testPointerDragLeavesItsSourceStackWithinEitherOuterThirtyPercent() {
+        for share in [0.25, 0.75] {
+            var fixture = makeFixture(widths: [0.25, 0.25], activeIndex: 0)
+            let source = fixture.column(0)
+            let extra = NiriWindow(token: WindowToken(pid: 931, windowId: 98))
+            fixture.engine.attachTransferredWindow(
+                extra, stackedWith: fixture.window(0), after: true,
+                in: fixture.workspaceId, state: &fixture.state
+            )
+            XCTAssertTrue(fixture.engine.liveColumnMoveBegin(
+                windowId: extra.id,
+                windowToken: extra.token,
+                usesPointerDropZones: true,
+                context: fixture.context,
+                state: &fixture.state
+            ))
+            let placed = fixture.stripColumn(holding: 0)
+            let cursor = CGPoint(x: placed.minX + placed.width * share, y: fixture.midY)
+
+            XCTAssertEqual(fixture.move(to: cursor), .changed)
+            XCTAssertEqual(fixture.engine.liveColumnMove?.home, .origin)
+            XCTAssertEqual(source.windowNodes.map(\.token), [fixture.tokens[0]])
+        }
+    }
+
+    func testPointerReleaseStacksWithoutWaitingForHoverDwell() {
+        for upper in [false, true] {
+            var fixture = makeFixture(widths: [0.25, 0.25], activeIndex: 0)
+            let dragged = fixture.window(0)
+            let target = fixture.window(1)
+            let targetColumn = fixture.column(1)
+            XCTAssertTrue(fixture.engine.liveColumnMoveBegin(
+                windowId: dragged.id,
+                windowToken: dragged.token,
+                usesPointerDropZones: true,
+                context: fixture.context,
+                state: &fixture.state
+            ))
+            let droppedAt = CGPoint(
+                x: fixture.stripColumn(holding: 1).midX,
+                y: fixture.frame.minY + fixture.frame.height * (upper ? 0.75 : 0.25)
+            )
+            XCTAssertTrue(fixture.engine.liveColumnMoveEnd(
+                releasedAt: droppedAt, context: fixture.context, state: &fixture.state
+            ))
+            XCTAssertEqual(targetColumn.windowNodes.map(\.token), upper
+                ? [target.token, dragged.token]
+                : [dragged.token, target.token])
+        }
+    }
+
     func testAWindowDraggedOutOfAStackOntoFreeScreenBecomesTheLastColumn() {
         var fixture = makeFixture(widths: [0.25, 0.25], activeIndex: 0)
         let extra = WindowToken(pid: 931, windowId: 98)

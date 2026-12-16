@@ -1,0 +1,49 @@
+--- a/src/border.c
++++ b/src/border.c
+@@ -306,31 +306,20 @@
+ void border_move(struct border* border) {
++  struct settings* settings = border_get_settings(border);
+   pthread_mutex_lock(&border->mutex);
+-  if (border->external_proxy_wid) {
+-    pthread_mutex_unlock(&border->mutex);
+-    return;
++  CGRect bounds;
++  if (border->wid && !border->external_proxy_wid && !border->is_proxy &&
++      SLSGetWindowBounds(border->cid, border->target_wid, &bounds) == kCGErrorSuccess) {
++    CGFloat pad = settings->border_width + BORDER_PADDING;
++    CGPoint pos = CGPointMake(bounds.origin.x - pad, bounds.origin.y - pad);
++    if (!CGPointEqualToPoint(pos, border->origin)) {
++      extern CGError SLSMoveWindow(int, uint32_t, CGPoint*);
++      if (SLSMoveWindow(border->cid, border->wid, &pos) == kCGErrorSuccess) {
++        border->target_bounds = bounds;
++        border->origin = pos;
++      } else {
++        border_update_internal(border, settings);
++      }
++    }
+   }
+   pthread_mutex_unlock(&border->mutex);
+-
+-  struct settings* settings = border_get_settings(border);
+-  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+-    pthread_mutex_lock(&border->mutex);
+-    CGRect window_frame;
+-    SLSGetWindowBounds(border->cid, border->target_wid, &window_frame);
+-    CGPoint origin = { .x = window_frame.origin.x
+-                            - settings->border_width
+-                            - BORDER_PADDING,
+-                       .y = window_frame.origin.y
+-                            - settings->border_width
+-                            - BORDER_PADDING          };
+-
+-    CFTypeRef transaction = SLSTransactionCreate(border->cid);
+-    if (transaction) {
+-      SLSTransactionMoveWindowWithGroup(transaction, border->wid, origin);
+-      SLSTransactionCommit(transaction, 0);
+-      CFRelease(transaction);
+-    }
+-    border->target_bounds = window_frame;
+-    border->origin = origin;
+-    pthread_mutex_unlock(&border->mutex);
+-  });
+ }

@@ -10,7 +10,8 @@ cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 export LIBRARY_PATH="$(Scripts/ghostty-preflight.sh print-library-dir)${LIBRARY_PATH:+:$LIBRARY_PATH}"
 swift="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swift"
-args=(--arch arm64 -c "${CONFIG:-debug}" -j "${JOBS:-6}")
+args=(--arch arm64 -c "${CONFIG:-release}" -j "${JOBS:-6}")
+if [[ "${CONFIG:-release}" == release ]]; then args+=(--scratch-path "$PWD/.build/hyprv-release"); fi
 "$swift" build "${args[@]}"
 bin=$("$swift" build "${args[@]}" --show-bin-path)
 app="$PWD/dist/OmniWM HyprV.app"

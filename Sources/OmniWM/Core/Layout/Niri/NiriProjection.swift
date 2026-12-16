@@ -270,6 +270,9 @@ extension NiriLayoutEngine {
         if let liveSlot = column.liveSlotSpan, liveSlot.orientation == orientation {
             return liveSlot.span
         }
+        if let span = hyprVSingleStackWidth(of: column, windows: windows, geometry: geometry) {
+            return span
+        }
         let usesFittedSpan = orientation == .horizontal
             ? column.fittedWidth != nil
             : column.fittedHeight != nil
@@ -286,6 +289,27 @@ extension NiriLayoutEngine {
         }
 
         return rawProjectedPrimarySpan(of: column, windows: windows, geometry: geometry)
+    }
+
+    func hyprVSingleStackWidth(
+        of column: NiriContainer,
+        windows: borrowing Span<NiriWindow>,
+        geometry: NiriSizingGeometry
+    ) -> CGFloat? {
+        guard windows.count > 1, geometry.orientation == .horizontal, isHyprVEnabled(),
+              let root = column.parent as? NiriRoot
+        else { return nil }
+        let projection = projectedColumns(in: root.workspaceId)
+        guard projection.count == 1, projection[0].column === column,
+              NiriContainer.effectiveSizingMode(of: projection[0].windows) == .normal
+        else { return nil }
+
+        return constrainedProjectedPrimarySpan(
+            geometry.workingFrame.width - 2 * geometry.gaps,
+            of: column,
+            windows: windows,
+            geometry: geometry
+        )
     }
 
     func ensureProjectedSelectionVisible(

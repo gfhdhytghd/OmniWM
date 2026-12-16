@@ -57,7 +57,7 @@ extension NiriWindow {
         within geometry: NiriContainerLayoutFrames
     ) -> CGRect {
         let clampedFrame = NiriMonitorPlaneGeometry.clampedFrame(
-            frame,
+            frame.offsetBy(dx: gestureDisplacement.x, dy: gestureDisplacement.y),
             screenClampRect: geometry.viewFrame,
             orientation: geometry.orientation
         )

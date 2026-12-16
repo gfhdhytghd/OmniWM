@@ -79,6 +79,9 @@ extension NiriLayoutEngine {
         context: NiriInteractionContext
     ) -> LiveColumnMove.Side {
         guard let placed = strip.first(where: { $0.column === target }) else { return .after }
+        if liveColumnMove?.usesPointerDropZones == true, placed.contains(x: context.primaryCoordinate(of: cursor)) {
+            return context.primaryCoordinate(of: cursor) < placed.midX ? .before : .after
+        }
         if awayFromHome, let ahead = liveColumnMove?.edgeScrollSide {
             return ahead
         }

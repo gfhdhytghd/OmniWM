@@ -277,6 +277,7 @@ struct LiveColumnMove {
     var homeColumnId: NodeId
     let isWholeColumn: Bool
     let pullsTab: Bool
+    let usesPointerDropZones: Bool
     var home: Home
     var homeSlotIndex: Int
     let originalSlot: OriginalSlot

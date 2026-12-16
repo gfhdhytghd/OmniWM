@@ -39,11 +39,14 @@ extension NiriLayoutEngine {
     enum TargetColumnInsertionPolicy {
         case append
         case visualBottom
+        case atIndex(Int)
 
         func insertionIndex(in targetColumn: NiriContainer) -> Int {
             switch self {
             case .append:
                 targetColumn.children.count
+            case let .atIndex(index):
+                min(max(0, index), targetColumn.children.count)
             case .visualBottom:
                 visualBottomInsertionIndex(in: targetColumn)
             }

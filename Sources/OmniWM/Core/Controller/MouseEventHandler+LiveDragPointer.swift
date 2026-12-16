@@ -6,7 +6,8 @@ import Foundation
 
 extension MouseEventHandler {
     func liveDragReference(_ location: CGPoint, orientation: Monitor.Orientation = .horizontal) -> CGPoint {
-        guard liveDragSession?.carriedWindow == nil || state.gestureOwnsWindowInteraction,
+        guard controller?.niriEngine?.liveColumnMove?.usesPointerDropZones != true,
+              liveDragSession?.carriedWindow == nil || state.gestureOwnsWindowInteraction,
               liveDragSession?.edgeScroll == nil,
               let offset = liveDragSession?.referenceOffset
         else { return location }

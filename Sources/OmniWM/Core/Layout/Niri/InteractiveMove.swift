@@ -47,6 +47,7 @@ struct MoveConfiguration {
     static let liveStackSuppressDistance: CGFloat = 30.0
     static let liveCentreMinimumWidth: CGFloat = 300.0
     static let liveStackLeaveOutsideShare: CGFloat = 0.4
+    static let livePointerDropEdgeShare: CGFloat = 0.3
     static let liveCentreStackDelay: TimeInterval = 0.2
     static let liveCentreExitMargin: CGFloat = 20.0
     static let liveLandingHintShare: CGFloat = 0.05

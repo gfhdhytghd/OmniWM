@@ -48,7 +48,7 @@ extension NiriLayoutEngine {
                 }
                 return .switchHint(columnId: landing.columnId, dwellSince: time)
             }
-            guard let time else { return nil }
+            guard let time else { return move.usesPointerDropZones ? .showHint(landing) : nil }
             let since = move.dwell?.start(on: landing.columnId, in: .centre) ?? time
             move.dwell = .init(columnId: landing.columnId, region: .centre, since: since)
             let until = since + liveCentreStackDelay
@@ -67,13 +67,20 @@ extension NiriLayoutEngine {
               !move.pointerInEdgeZone,
               let column = liveColumn(in: strip, at: cursor, ignoring: liveDropSpace(for: move), context: context),
               column.id != move.homeColumnId,
-              let placed = strip.first(where: { $0.column === column }),
-              let centre = liveCentreThird(
+              let placed = strip.first(where: { $0.column === column })
+        else { return .home }
+        let primary = context.primaryCoordinate(of: cursor)
+        if move.usesPointerDropZones {
+            let inset = placed.width * MoveConfiguration.livePointerDropEdgeShare
+            guard primary > placed.minX + inset, primary < placed.maxX - inset else { return .home }
+            return liveStackChoice(cursor: cursor, strip: strip, move: move, context: context)
+        }
+        guard let centre = liveCentreThird(
                   of: placed,
                   margin: move.landing?.columnId == column.id ? MoveConfiguration.liveCentreExitMargin : 0,
                   context: context
               ),
-              centre.contains(context.primaryCoordinate(of: cursor))
+              centre.contains(primary)
         else { return .home }
         return liveStackChoice(cursor: cursor, strip: strip, move: move, context: context)
     }

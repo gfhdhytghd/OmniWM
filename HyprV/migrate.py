@@ -15,6 +15,9 @@ def migrate(text, cli):
     text = text.replace('wm.on("window.active",panelEvent)', "")
     if helper in text:
         raise ValueError('Legacy helper still referenced')
+    for direction in ("left", "right"):
+        key = f'bind("Shift+{direction.title()} Arrow", c.'
+        text = text.replace(key + "moveColumn(", key + "move(")
     return text
 
 if __name__ == '__main__':

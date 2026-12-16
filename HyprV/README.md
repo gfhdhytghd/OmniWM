@@ -10,10 +10,16 @@ This is an upgrade for an existing HyprV laptop profile. Keep the panel, mode an
 
 ## Input
 
-- Option-drag moves a float or carries a tiled window interactively. Option-Shift-drag resizes. Tiled changes use the selected window token and the native layout engine.
-- Three fingers toggle the terminal vertically and AI Hub horizontally. Option changes those actions to Calendar and column movement.
+- Option-drag moves a float or carries a tiled window interactively. Option-Shift-drag resizes a float from the nearest corner. In a two-window stack, a vertical Option-drag adjusts the shared edge. Drop in the middle 40% of another column to stack, or near either side to make a column. Tiled changes use the selected window token and the native layout engine.
+- Three fingers toggle the terminal vertically and AI Hub horizontally. Option changes those actions to Calendar and focused window movement. A horizontal swipe moves a float directly. A tile follows by half the scaled displacement up to 100 points and moves on release. Option-Shift-Left/Right and the swipe move one window to the adjacent column. At an outer edge, only a stack can split. See Hyprland [MoveGesture](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/input/trackpad/gestures/MoveGesture.cpp) and [ScrollingAlgorithm](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/layout/algorithm/tiled/scrolling/ScrollingAlgorithm.cpp).
 - Option with a vertical four-finger swipe opens native Mission Control. Unmodified four-finger scrolling and workspace slides use OmniWM's gesture settings. With overscroll disabled, horizontal travel stops at the end columns. The settling spring limits forward velocity to avoid overshooting its target. A confirmed workspace handoff blends into the live desktop for 95 ms.
 - A focus change can reorder floating windows behind the focused tile. The helper skips modal windows, attached sheets and same-app targets. This is best-effort ordering. The dropdown uses a regular titlebar-free Kitty window for reliable hiding and border tracking.
 - The bundled CLI supports `omniwmctl hyprv term|hub|calendar|overview|battery`.
 
 Window preview and motion ideas were evaluated against [tinywm](https://github.com/bbodi/tinywm) and [scrollwm](https://github.com/BUKOWSKIREAL/scrollwm). The implementation uses OmniWM's own preview surfaces and spring solver.
+
+## Scrolling profile
+
+The default build is optimized. Set `CONFIG=debug` only for debugging. A single visible stack fills the working width subject to application constraints, preserving the saved span when another column appears. Pointer hover follows only when the visible portion reaches 14% of the display on the scrolling axis. Click and keyboard navigation retain explicit focus.
+
+The optional [JankyBorders v1.9.0](https://github.com/FelixKratz/JankyBorders/tree/v1.9.0) patch updates the border's own window on the move callback and falls back to a normal refresh if that fails. Apply `patch -p1 < /path/to/HyprV/borders-1.9.0.patch` at that tag and run `make`. Point the user launch agent at the resulting `bin/borders` binary. Keep only one border service active. The patch requires no polling and does not change Homebrew's binary.

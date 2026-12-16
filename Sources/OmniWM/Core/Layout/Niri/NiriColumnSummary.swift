@@ -231,7 +231,8 @@ extension NiriLayoutEngine {
             geometry: geometry
         )
         return switch geometry.orientation {
-        case .horizontal: column.targetWidth ?? span
+        case .horizontal: hyprVSingleStackWidth(of: column, windows: windows, geometry: geometry)
+            ?? column.targetWidth ?? span
         case .vertical: column.targetHeight ?? span
         }
     }

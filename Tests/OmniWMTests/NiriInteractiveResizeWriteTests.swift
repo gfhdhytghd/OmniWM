@@ -33,6 +33,28 @@ final class NiriInteractiveResizeWriteTests: XCTestCase {
         }
     }
 
+    func testScrollingMoveUsesNeighborBeforeExpellingAndNeverWraps() throws {
+        let f = try makeFixture(windowCount: 3)
+        let engine = f.engine, ws = f.workspaceId
+        let ctx = try XCTUnwrap(f.controller.mouseEventHandler.liveColumnContext(for: ws))
+        let first = try XCTUnwrap(engine.columns(in: ws).first?.windowNodes.first)
+        let manager = f.controller.workspaceManager
+        func move(_ direction: Direction) -> NiriStackResult {
+            manager.withNiriViewportState(for: ws) { state in
+                engine.consumeOrExpelWindow(first, direction: direction, context: ctx,
+                    state: &state, scrollingPointerY: 600)
+            }
+        }
+        XCTAssertEqual(move(.left), .unchanged)
+        XCTAssertEqual(move(.right), .changed)
+        XCTAssertEqual(engine.columns(in: ws).map { $0.windowNodes.count }, [2, 1])
+        XCTAssertEqual(move(.right), .changed)
+        XCTAssertEqual(engine.columns(in: ws).map { $0.windowNodes.count }, [1, 2])
+        XCTAssertEqual(move(.right), .changed)
+        XCTAssertEqual(engine.columns(in: ws).map { $0.windowNodes.count }, [1, 1, 1])
+        XCTAssertEqual(move(.right), .unchanged)
+    }
+
     func testOptionDragFromEitherPaneResizesOnlyTheirSharedEdge() throws {
         for fromUpper in [true, false] {
             let fixture = try makeFixture(windowCount: 2)
