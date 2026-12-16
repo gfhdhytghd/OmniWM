@@ -45,7 +45,7 @@ cp "$temp/init.luau" "$cfg"
 printf '%s\n' '#!/bin/zsh' 'touch "$HOME/.config/omniwm/init.luau"' > "$dir/reload"
 rm -f "$dir/integrated-status"
 touch "$dir/integrated"
-plutil -replace ProgramArguments -json "$(python3 -c 'import json,sys;print(json.dumps(["/usr/bin/open","-gj",sys.argv[1]]))' "$app")" "$agent"
+plutil -replace ProgramArguments -json "$(python3 -c 'import json,sys;print(json.dumps(["/usr/bin/open","-g",sys.argv[1]]))' "$app")" "$agent"
 reload_agent
 for i in {1..25}; do
     if grep -qs 'accessibility=1 mouse=1' "$dir/integrated-status" && "$cli" ping | grep -q pong; then

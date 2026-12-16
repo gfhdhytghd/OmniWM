@@ -5,6 +5,13 @@ import CoreGraphics
 import Foundation
 
 extension SkyLight {
+    func swipeWindowImage(_ id: Int) -> CGImage? {
+        guard var wid = UInt32(exactly: id), wid != 0, let capture = surfaces.captureWindowList,
+              let images = capture(getMainConnectionID(), &wid, 1, (1 << 11) | (1 << 9) | (1 << 19))?.takeRetainedValue()
+        else { return nil }
+        return Self.firstCapturedImage(in: images)
+    }
+
     func captureWallpaper(in frame: CGRect) -> CGImage? {
         guard let capture = surfaces.captureWindowList,
               let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]

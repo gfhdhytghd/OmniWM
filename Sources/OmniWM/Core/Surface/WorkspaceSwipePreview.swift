@@ -2,6 +2,7 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import AppKit
+import HyprVInput
 import QuartzCore
 
 @MainActor
@@ -159,7 +160,7 @@ final class WorkspaceSwipePreview {
         else { return false }
 
         let frame = scene.key.frame
-        let panel = WorkspaceSwipePreviewPanel(frame: frame, waitingFor: snapshotKey == nil ? [] : sourceWindows)
+        let panel = WorkspaceSwipePreviewPanel(frame: frame, waitingFor: snapshotKey == nil || HyprVEnabled() ? [] : sourceWindows)
         let root = CALayer()
         root.frame = CGRect(origin: .zero, size: frame.size)
         root.masksToBounds = true
@@ -494,7 +495,11 @@ extension WorkspaceSwipePreview {
         var result: [WindowHandle: OverviewPreviewFrame] = [:]
         result.reserveCapacity(items.count)
         for (item, request) in zip(items, requests) {
-            guard item.token == request.token, let frame = capture.preview(satisfying: request) else { return nil }
+            guard item.token == request.token else { return nil }
+            guard let frame = capture.preview(satisfying: request) else {
+                if HyprVEnabled() { continue }
+                return nil
+            }
             result[item.handle] = frame
         }
         return result

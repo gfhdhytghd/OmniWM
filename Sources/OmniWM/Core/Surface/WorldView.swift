@@ -2,6 +2,7 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import CoreGraphics
+import HyprVInput
 import Foundation
 
 @MainActor
@@ -178,7 +179,29 @@ struct WorldView {
         guard controller.settings.focus.edgeNavigationEnabledUntracked else { return [] }
         var masks = navigableParkingEdgeMasks()
         var kept = 0
-        for index in masks.indices where masks[index].navigation != nil {
+        for index in masks.indices {
+            let key = masks[index].key
+            let manager = controller.workspaceManager
+            let cover = HyprVEnabled() && key.side == .right &&
+                manager.workspaces(on: key.monitorId).contains { workspace in
+                    workspace.id != manager.activeWorkspaceOrFirst(on: key.monitorId)?.id &&
+                        !manager.entries(in: workspace.id).isEmpty
+                }
+            guard masks[index].navigation != nil || cover else { continue }
+            if cover {
+                let frame = masks[index].frame
+                var width: CGFloat = 96
+                if let current = manager.activeWorkspaceOrFirst(on: key.monitorId) {
+                    for entry in manager.entries(in: current.id) where !manager.isWindowSuppressedByMacOS(entry.token) {
+                        guard let rect = cachedBorderFrame(for: entry) else { width = 4; break }
+                        if rect.minX < frame.maxX - 1 {
+                            width = min(width, max(4, frame.maxX - rect.maxX - 2))
+                        }
+                    }
+                }
+                masks[index].frame = CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
+                masks[index].wallpaperEdge = true
+            }
             masks.swapAt(kept, index)
             masks[kept].drawsMask = false
             kept += 1

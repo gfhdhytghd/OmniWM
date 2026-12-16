@@ -114,7 +114,16 @@ extension WorkspaceSwipePreview {
         layer.addSublayer(makeWallpaperLayer(layout.wallpaper, monitorFrame: layout.monitorFrame, frame: frame))
         Self.forEachBackToFrontIndex(in: items, ranks: layout.ranks) { index in
             let item = items[index]
-            guard let preview = frames[item.handle] else { return }
+            guard let preview = frames[item.handle] else {
+                // A newly parked window may have no stream frame when the swipe begins.
+                guard item.handle.token == item.token,
+                      let image = SkyLight.shared.swipeWindowImage(item.token.windowId) else { return }
+                let fallback = CALayer()
+                fallback.frame = item.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+                fallback.contents = image
+                layer.addSublayer(fallback)
+                return
+            }
             let content = Content(
                 preview: preview, request: item.captureRequest(backingScale: scale), isSource: source,
                 frame: item.frame.offsetBy(dx: -frame.minX, dy: -frame.minY), scale: scale

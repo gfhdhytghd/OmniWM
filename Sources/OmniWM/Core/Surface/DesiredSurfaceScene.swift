@@ -82,7 +82,8 @@ struct ParkingEdgeMaskKey: Hashable {
 
 struct DesiredParkingEdgeMask: Equatable {
     let key: ParkingEdgeMaskKey
-    let frame: CGRect
+    var frame: CGRect
+    var wallpaperEdge = false
     var navigation: ParkingEdgeNavigation?
     var drawsMask = true
 }

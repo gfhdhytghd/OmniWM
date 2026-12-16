@@ -164,6 +164,12 @@ final class ParkingEdgeMaskWindow: NSPanel {
     func apply(_ mask: DesiredParkingEdgeMask) {
         let previous = appliedMask
         appliedMask = mask
+        if previous?.wallpaperEdge != mask.wallpaperEdge || previous?.frame != mask.frame {
+            ignoresMouseEvents = mask.wallpaperEdge && mask.navigation == nil
+            let rect = ScreenCoordinateSpace.toWindowServer(rect: mask.frame)
+            contentView?.layer?.contents = mask.wallpaperEdge && ScreenCapturePermissionMonitor.shared.isGranted
+                ? SkyLight.shared.captureWallpaper(in: rect) : nil
+        }
         if previous?.drawsMask != mask.drawsMask {
             let color: NSColor = mask.drawsMask ? .black : .clear
             isOpaque = mask.drawsMask
