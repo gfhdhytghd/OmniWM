@@ -7,6 +7,33 @@ import XCTest
 
 @MainActor
 final class WorkspaceSwipePreviewTests: XCTestCase {
+    func testLateDestinationFrameFillsInitiallyEmptyLayer() async throws {
+        let driver = OverviewPreviewTestDriver()
+        let capture = driver.makeCapture(consumer: .workspaceSwipe, adoptsProvisionalPreviews: false)
+        let preview = WorkspaceSwipePreview(
+            ownedWindowRegistry: OwnedWindowRegistry(), previewCapture: capture,
+            backdrop: try makeBackdrop(), hasCaptureAccess: { true }, allowsMissingFrames: { true }
+        )
+        defer {
+            preview.stop()
+            driver.finish()
+        }
+        let destination = item(windowId: 0)
+        XCTAssertTrue(preview.begin(source: [], destination: [destination], monitor: monitor))
+        let layerContent = try XCTUnwrap(preview.contents[destination.handle]?.first)
+        XCTAssertNil(layerContent.preview)
+        XCTAssertNil(layerContent.layer.contents)
+
+        preview.startPresentationCaptures()
+        try await driver.waitForStarts(1)
+        driver.completeAllStarts()
+        let frame = try await publishWorkspaceSwipeTestFrame(through: driver.streams[0], into: capture)
+        XCTAssertTrue(preview.contents[destination.handle]?.first === layerContent)
+        XCTAssertTrue(layerContent.preview === frame)
+        XCTAssertNotNil(layerContent.layer.contents)
+        XCTAssertEqual(layerContent.layer.contentsRect, frame.contentsRect)
+    }
+
     func testCaptureRequestsUseNativeResolutionOnStandardAndRetinaDisplays() {
         let item = item()
         let retina = makeMonitor(backingScale: 2)

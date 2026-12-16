@@ -83,6 +83,7 @@ final class WorkspaceSwipePreview {
     let hasCaptureAccess: @MainActor () -> Bool
     private let backdrop: WorkspaceSwipeBackdrop
     private let captureDisplay: @MainActor (Monitor, CGRect) async -> CGImage?
+    private let allowsMissingFrames: @MainActor () -> Bool
     private var sourceSnapshot: SourceSnapshot?
     private var snapshotKey: WorkspaceSwipeDisplaySnapshot.Key?
     private var sourceFallback: Scene?
@@ -110,10 +111,12 @@ final class WorkspaceSwipePreview {
         previewCapture: OverviewThumbnailCapture? = nil,
         backdrop: WorkspaceSwipeBackdrop = WorkspaceSwipeBackdrop(),
         hasCaptureAccess: @escaping @MainActor () -> Bool = { ScreenCapturePermissionMonitor.shared.isGranted },
+        allowsMissingFrames: @escaping @MainActor () -> Bool = { HyprVEnabled() },
         captureDisplay: (@MainActor (Monitor, CGRect) async -> CGImage?)? = nil
     ) {
         self.ownedWindowRegistry = ownedWindowRegistry
         self.hasCaptureAccess = hasCaptureAccess
+        self.allowsMissingFrames = allowsMissingFrames
         self.backdrop = backdrop
         self.captureDisplay = captureDisplay ?? { [ownedWindowRegistry] monitor, frame in
             await WorkspaceSwipeDisplaySnapshot.capture(monitor: monitor, frame: frame, registry: ownedWindowRegistry)
@@ -173,6 +176,7 @@ final class WorkspaceSwipePreview {
         CATransaction.setDisableActions(true)
         root.addSublayer(makeWallpaperLayer(wallpaper, monitorFrame: scene.monitorFrame, frame: frame))
         installLayers(scene, root: root, wallpaper: wallpaper, frames: frames, snapshot: snapshot)
+        HyprVFloatingPreview.shared.clear()
         self.panel = panel
         self.scene = scene
         self.presentation = presentation
@@ -268,7 +272,7 @@ final class WorkspaceSwipePreview {
         for handle in Array(contents.keys) {
             contents[handle]?.removeAll { content in
                 guard content.isSource else { return false }
-                previous.append(content.preview)
+                if let preview = content.preview { previous.append(preview) }
                 return true
             }
             if contents[handle]?.isEmpty == true { contents[handle] = nil }
@@ -497,7 +501,7 @@ extension WorkspaceSwipePreview {
         for (item, request) in zip(items, requests) {
             guard item.token == request.token else { return nil }
             guard let frame = capture.preview(satisfying: request) else {
-                if HyprVEnabled() { continue }
+                if allowsMissingFrames() { continue }
                 return nil
             }
             result[item.handle] = frame

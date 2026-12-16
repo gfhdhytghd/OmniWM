@@ -195,10 +195,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                     return 1
                 }
-                guard wm.automationRefusal == nil, !wm.isSystemModalFocusActive,
-                      let entry = wm.workspaceManager.entry(forWindowId: Int(window)),
+                guard wm.automationRefusal == nil, !wm.isSystemModalFocusActive else { return -1 }
+                let targetID = HyprVFloatingPreview.shared.resolveDrag(Int(window))
+                guard let entry = wm.workspaceManager.entry(forWindowId: targetID),
                       wm.isManagedWindowDisplayable(entry), entry.target.hostedMetadata?.role.parent == nil else { return -1 }
-                guard entry.mode == .tiling else { return 0 }
+                guard entry.mode == .tiling else {
+                    if let element = entry.axRef?.element {
+                        HyprVSetDragElement(Unmanaged.passUnretained(element).toOpaque())
+                    }
+                    return 0
+                }
                 if phase == 0 { return 1 }
                 guard !input.state.isMoving, !input.state.isResizing else { return -1 }
                 let ws = entry.workspaceId

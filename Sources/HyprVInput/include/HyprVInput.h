@@ -7,3 +7,4 @@ typedef int (*HyprVDrag)(uint32_t window, int phase, double x, double y, bool re
 void HyprVStart(HyprVDrag handler);
 bool HyprVEnabled(void);
 void HyprVRestack(const char *request);
+void HyprVSetDragElement(void *element);

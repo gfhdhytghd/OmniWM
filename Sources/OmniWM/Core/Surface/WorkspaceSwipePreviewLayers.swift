@@ -11,11 +11,11 @@ extension WorkspaceSwipePreview {
         let layer = CALayer()
         let request: OverviewPreviewRequest
         let isSource: Bool
-        private(set) var preview: OverviewPreviewFrame
+        private(set) var preview: OverviewPreviewFrame?
 
         init(
-            preview: OverviewPreviewFrame, request: OverviewPreviewRequest, isSource: Bool, frame: CGRect,
-            scale: CGFloat
+            preview: OverviewPreviewFrame?, fallbackImage: CGImage?, request: OverviewPreviewRequest,
+            isSource: Bool, frame: CGRect, scale: CGFloat
         ) {
             self.preview = preview
             self.request = request
@@ -23,14 +23,20 @@ extension WorkspaceSwipePreview {
             layer.frame = frame
             layer.contentsScale = scale
             layer.contentsGravity = .resize
-            layer.contents = preview.surface
-            layer.contentsRect = preview.contentsRect
+            if let preview {
+                layer.contents = preview.surface
+                layer.contentsRect = preview.contentsRect
+            } else {
+                layer.contents = fallbackImage
+            }
         }
 
         func update(_ preview: OverviewPreviewFrame, presentation: PreviewCaptureCoordinator.Presentation) {
-            let retirement = RetiredFrames(self.preview, presentation: presentation)
+            if let previous = self.preview {
+                let retirement = RetiredFrames(previous, presentation: presentation)
+                CATransaction.setCompletionBlock { withExtendedLifetime(retirement) {} }
+            }
             self.preview = preview
-            CATransaction.setCompletionBlock { withExtendedLifetime(retirement) {} }
             layer.contents = preview.surface
             layer.contentsRect = preview.contentsRect
         }
@@ -114,18 +120,13 @@ extension WorkspaceSwipePreview {
         layer.addSublayer(makeWallpaperLayer(layout.wallpaper, monitorFrame: layout.monitorFrame, frame: frame))
         Self.forEachBackToFrontIndex(in: items, ranks: layout.ranks) { index in
             let item = items[index]
-            guard let preview = frames[item.handle] else {
-                // A newly parked window may have no stream frame when the swipe begins.
-                guard item.handle.token == item.token,
-                      let image = SkyLight.shared.swipeWindowImage(item.token.windowId) else { return }
-                let fallback = CALayer()
-                fallback.frame = item.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
-                fallback.contents = image
-                layer.addSublayer(fallback)
-                return
-            }
+            guard item.handle.token == item.token else { return }
+            let preview = frames[item.handle]
+            // Keep the layer in stacking order so a late stream frame can fill it.
+            let fallbackImage = preview == nil ? SkyLight.shared.swipeWindowImage(item.token.windowId) : nil
             let content = Content(
-                preview: preview, request: item.captureRequest(backingScale: scale), isSource: source,
+                preview: preview, fallbackImage: fallbackImage,
+                request: item.captureRequest(backingScale: scale), isSource: source,
                 frame: item.frame.offsetBy(dx: -frame.minX, dy: -frame.minY), scale: scale
             )
             contents[item.handle, default: []].append(content)

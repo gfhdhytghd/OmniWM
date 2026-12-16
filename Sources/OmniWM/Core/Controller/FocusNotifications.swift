@@ -57,6 +57,7 @@ final class FocusNotificationDispatcher {
             .filter { manager.isFloatingWindowDisplayable($0) }.map { String($0.windowId) }
         let tiles = manager.tiledEntries(in: id).map { String($0.windowId) }
         HyprVRestack("order:" + tiles.joined(separator: ",") + ":" + floats.joined(separator: ","))
+        HyprVFloatingPreview.shared.refresh(controller)
     }
 
     @discardableResult

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #import <stdatomic.h>
 static CFMachPortRef tap;
+static id managedDragElement;
+void HyprVSetDragElement(void *element) { managedDragElement = (__bridge id)element; }
 // A slow AX client must not accumulate a FIFO of stale pointer coordinates.
 static void writeLatestFrame(id window, BOOL resize, CGPoint position, CGSize size) {
     static dispatch_queue_t queue;
@@ -64,18 +66,23 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         tiled = NO;
         w = nil;
         target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer);
+        managedDragElement = nil;
         int mode = target ? dragHandler(target, 0, p.x, p.y, resize) : -1;
         if (mode != 1) {
-            AXUIElementRef system = AXUIElementCreateSystemWide(), hit = NULL;
-            AXUIElementSetMessagingTimeout(system, .04);
-            AXUIElementCopyElementAtPosition(system, p.x, p.y, &hit);
-            CFRelease(system);
-            if (!hit)
-                return event;
-            w = attr(hit, kAXWindowAttribute);
-            if (!w && [attr(hit, kAXRoleAttribute) isEqual:@"AXWindow"])
-                w = (__bridge id)hit;
-            CFRelease(hit);
+            w = managedDragElement;
+            managedDragElement = nil;
+            if (!w) {
+                AXUIElementRef system = AXUIElementCreateSystemWide(), hit = NULL;
+                AXUIElementSetMessagingTimeout(system, .04);
+                AXUIElementCopyElementAtPosition(system, p.x, p.y, &hit);
+                CFRelease(system);
+                if (!hit)
+                    return event;
+                w = attr(hit, kAXWindowAttribute);
+                if (!w && [attr(hit, kAXRoleAttribute) isEqual:@"AXWindow"])
+                    w = (__bridge id)hit;
+                CFRelease(hit);
+            }
             if (!w)
                 return event;
             AXUIElementRef el = (__bridge AXUIElementRef)w;
@@ -84,7 +91,8 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
                 w = nil;
                 return event;
             }
-            mode = dragHandler(target, 0, p.x, p.y, resize);
+            if (mode != 0) mode = dragHandler(target, 0, p.x, p.y, resize);
+            managedDragElement = nil;
             if (mode < 0) {
                 w = nil;
                 return event;

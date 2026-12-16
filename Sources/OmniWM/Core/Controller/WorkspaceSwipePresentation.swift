@@ -317,6 +317,7 @@ extension WorkspaceSwipePresentation {
     func cancel(_ flight: Flight, reason: String, keepingPreview: Bool = false, settlingFocus: Bool = true) {
         let monitorId = flight.preparation.monitor.id
         guard flights[monitorId] === flight else { return }
+        if let controller { HyprVFloatingPreview.shared.refresh(controller) }
         flights[monitorId] = nil
         flight.handoff?.cancel()
         flight.settlement?.onChange = nil

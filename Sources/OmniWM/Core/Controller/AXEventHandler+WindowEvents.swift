@@ -117,6 +117,7 @@ extension AXEventHandler {
               controller.workspaceManager.entry(for: token) != nil
         else { return }
         applyObservedWindowOrdering(windowInfo, token: token)
+        HyprVFloatingPreview.shared.refresh(controller)
         controller.surfaceReconciler.noteRestackOccurred()
     }
 
@@ -128,6 +129,7 @@ extension AXEventHandler {
            hideBorderForNativeOrderOut(of: token, admission: admission, controller: controller)
         { return }
         applyObservedWindowOrdering(info, token: token)
+        if let controller { HyprVFloatingPreview.shared.refresh(controller) }
     }
 
     @discardableResult
