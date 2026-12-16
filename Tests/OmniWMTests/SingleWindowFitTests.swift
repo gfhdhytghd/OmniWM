@@ -242,6 +242,24 @@ final class NiriSingleWindowFitEngineTests: XCTestCase {
         return Fixture(engine: engine, workspaceId: workspaceId, token: token, window: window)
     }
 
+    func testHyprVSingleTileKeepsWorkspaceFullscreenInsets() {
+        let engine = NiriLayoutEngine(isHyprVEnabled: { true })
+        let id = WorkspaceDescriptor.ID()
+        let token = WindowToken(pid: 1, windowId: 1)
+        _ = engine.addWindow(token: token, to: id, afterSelection: nil)
+        let work = CGRect(x: 5, y: 10, width: 1460, height: 913)
+        let tile = work.insetBy(dx: 5, dy: 5)
+        let area = WorkingAreaContext(
+            workingFrame: work, borderSafeFillFrame: work, fullscreenLayoutFrame: tile,
+            viewFrame: CGRect(x: 0, y: 0, width: 1470, height: 956), scale: 2
+        )
+        let frames = engine.calculateLayout(
+            state: ViewportState(), workspaceId: id, monitorFrame: work,
+            gaps: (horizontal: 5, vertical: 5), workingArea: area, orientation: .horizontal
+        )
+        XCTAssertEqual(frames[token], tile)
+    }
+
     func testFillUsesBorderSafeFrame() {
         let fixture = makeSingleWindowFixture()
         fixture.engine.singleWindowFit = SingleWindowFit(mode: .fill)

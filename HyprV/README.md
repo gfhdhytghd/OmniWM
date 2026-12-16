@@ -20,7 +20,7 @@ Window preview and motion ideas were evaluated against [tinywm](https://github.c
 
 ## Scrolling profile
 
-The default build is optimized. Set `CONFIG=debug` only for debugging. A single visible stack fills the working width subject to application constraints, preserving the saved span when another column appears. Pointer hover follows only when the visible portion reaches 14% of the display on the scrolling axis. Click and keyboard navigation retain explicit focus.
+The default build is optimized. Set `CONFIG=debug` only for debugging. A single visible stack fills the working width subject to application constraints, preserving the saved span when another column appears. Pointer focus reveals clipped tiles even when only a narrow strip is visible. Workspace preview capture is prepared on demand, never by ordinary layout refreshes. Enable gaps.fullscreenUsesOuterGaps to keep the same tile bounds for a single window and workspace fullscreen. Click and keyboard navigation retain explicit focus.
 
 The optional [JankyBorders v1.9.0](https://github.com/FelixKratz/JankyBorders/tree/v1.9.0) patch updates the border's own window on the move callback and falls back to a normal refresh if that fails. Apply `patch -p1 < /path/to/HyprV/borders-1.9.0.patch` at that tag and run `make`. Point the user launch agent at the resulting `bin/borders` binary. Keep only one border service active. The patch requires no polling and does not change Homebrew's binary.
 

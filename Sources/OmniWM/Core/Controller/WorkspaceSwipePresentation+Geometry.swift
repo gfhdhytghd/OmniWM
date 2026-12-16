@@ -2,9 +2,12 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import AppKit
+import HyprVInput
 
 extension WorkspaceSwipePresentation {
     func warmPreviews() {
+        // Ordinary focus and layout updates must not start workspace capture streams.
+        guard !HyprVEnabled() else { return }
         guard preparation == nil,
               let controller, controller.hasStartedServices,
               controller.motionPolicy.animationsEnabled,

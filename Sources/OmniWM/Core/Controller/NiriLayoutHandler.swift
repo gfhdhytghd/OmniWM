@@ -261,19 +261,6 @@ enum StructuralMutationOutcome: Equatable {
         in workspaceId: WorkspaceDescriptor.ID
     ) {
         guard let controller, let engine = controller.niriEngine else { return }
-        // Hyprland scrolling.follow_min_visible applies only to soft pointer focus.
-        let follow: Bool
-        if HyprVEnabled(), let monitor = controller.workspaceManager.monitor(for: workspaceId),
-           let frame = window.renderedFrame ?? window.frame {
-            let visible = frame.intersection(monitor.frame)
-            let horizontal = controller.mouseEventHandler.resolvedNiriOrientation(
-                engine: engine, workspaceId: workspaceId, monitor: monitor
-            ) == .horizontal
-            follow = !visible.isNull && (horizontal ? visible.width >= monitor.frame.width * 0.14
-                : visible.height >= monitor.frame.height * 0.14)
-        } else {
-            follow = true
-        }
         var shouldStartScrollAnimation = false
         var shouldRequestRelayout = false
 
@@ -283,8 +270,6 @@ enum StructuralMutationOutcome: Equatable {
                 in: workspaceId,
                 state: &state,
                 options: .init(
-                    ensureVisible: follow,
-                    preserveViewportAnchor: !follow,
                     layoutRefresh: false,
                     axFocus: false,
                     startAnimation: false

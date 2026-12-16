@@ -110,9 +110,14 @@ extension NiriLayoutEngine {
         }
         let hasManualSecondaryOverride = orientation == .vertical && context.window.windowWidth != .default
         guard hasManualPrimaryOverride || hasManualSecondaryOverride else {
-            let baseFrame = context.fit.usesFullscreenLayoutFrame
+            var baseFrame = context.fit.usesFullscreenLayoutFrame
                 ? borderSafeFillFrame ?? fullscreenLayoutFrame ?? workingFrame
                 : workingFrame
+            // The gapped fullscreen rect already includes the same edge spacing as normal tiles.
+            if isHyprVEnabled(), context.fit.usesFullscreenLayoutFrame,
+               let fullscreenLayoutFrame, baseFrame.contains(fullscreenLayoutFrame) {
+                baseFrame = fullscreenLayoutFrame
+            }
             return rectExpandedToMinimum(context.fit.frame(in: baseFrame), minSize: minSize)
                 .roundedToPhysicalPixels(scale: scale)
         }
