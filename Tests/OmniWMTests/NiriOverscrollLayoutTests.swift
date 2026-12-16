@@ -27,6 +27,28 @@ final class NiriOverscrollLayoutTests: XCTestCase {
         return (engine, workspaceId)
     }
 
+    func testHyprVReleasePreservesFullyVisibleMiddleTileDespiteMomentum() throws {
+        let engine = NiriLayoutEngine(isHyprVEnabled: { true })
+        engine.policies.fitsVisibleContainerCount = false
+        let ws = WorkspaceDescriptor.ID()
+        for id in 1...3 {
+            _ = engine.addWindow(token: WindowToken(pid: 10, windowId: id), to: ws, afterSelection: nil)
+        }
+        let columns = engine.columns(in: ws)
+        let middle = try XCTUnwrap(columns[1].windowNodes.first)
+        for column in columns { column.width = .proportion(0.6); column.cachedWidth = 0 }
+        let context = NiriInteractionContext(workspaceId: ws, motion: .disabled, workingFrame: frame,
+                                             gaps: 10, orientation: .horizontal)
+        for predicted in [-900.0, 900.0] {
+            var state = ViewportState(activeColumnIndex: 1, selectedNodeId: middle.id)
+            let selected = engine.endProjectedGesture(state: &state, context: context,
+                currentOffset: -170, projectedOffset: predicted)
+            XCTAssertEqual(selected?.token, middle.token)
+            XCTAssertEqual(state.viewOffset, -170, accuracy: 0.5)
+            XCTAssertFalse(state.hasPendingOffsetAnimation)
+        }
+    }
+
     func testLoneWindowUsesActualFitSizeAndRendersGestureOffsetsOnBothAxes() throws {
         for orientation in [Monitor.Orientation.horizontal, .vertical] {
             for fit in [SingleWindowFit.fullScreen, SingleWindowFit(mode: .custom, width: 400, height: 300)] {

@@ -47,3 +47,42 @@
 -    pthread_mutex_unlock(&border->mutex);
 -  });
  }
+--- a/src/windows.c
++++ b/src/windows.c
+@@ -237,2 +237,25 @@
+   SLSRequestNotificationsForWindows(cid, window_list, window_count);
++}
++
++#include <notify.h>
++static uint32_t landing_wid;
++static uint64_t landing_generation;
++void watch_hyprv_landing(struct table* windows) {
++  static int token;
++  notify_register_dispatch("app.hyprv.pending-focus", &token, dispatch_get_main_queue(), ^(int t) {
++    uint64_t value = 0;
++    notify_get_state(t, &value);
++    uint64_t generation = ++landing_generation;
++    if (value && table_find(windows, &(uint32_t){(uint32_t)value})) {
++      landing_wid = (uint32_t)value;
++      windows_window_focus(windows, landing_wid);
++    }
++    // Give asynchronous AX activation a frame to arrive. Also recover if WM exits.
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, value ? 1500000000 : 35000000),
++                   dispatch_get_main_queue(), ^{
++      if (generation != landing_generation) return;
++      landing_wid = 0;
++      windows_determine_and_focus_active_window(windows);
++    });
++  });
+ }
+@@ -240,2 +263,3 @@
+ void windows_determine_and_focus_active_window(struct table* windows) {
++  if (landing_wid && windows_window_focus(windows, landing_wid)) return;
+   int cid = SLSMainConnectionID();
+--- a/src/main.c
++++ b/src/main.c
+@@ -234,2 +234,4 @@
+   #endif
++  extern void watch_hyprv_landing(struct table* windows);
++  watch_hyprv_landing(&g_windows);
+   CFRunLoopRun();

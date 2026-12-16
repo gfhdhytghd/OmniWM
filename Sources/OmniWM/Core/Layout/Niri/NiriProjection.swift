@@ -438,6 +438,7 @@ extension NiriLayoutEngine {
             }
             let singleOriginOffset = singleWindowGestureOrigin(context: context)
             projectedState.rebaseOffset(by: singleOriginOffset)
+            let initial = projectedState
             projectedState.endGesture(
                 currentOffset: currentOffset + Double(singleOriginOffset),
                 projectedOffset: projectedOffset + Double(singleOriginOffset),
@@ -457,6 +458,30 @@ extension NiriLayoutEngine {
                 centerMode: centerMode,
                 alwaysCenterSingleColumn: alwaysCenterSingleColumn
             )
+
+            // Preserve the actual finger-up position when the current or landing
+            // tile is already fully on screen. A projected fling must not re-align it.
+            if isHyprVEnabled(), snapToColumn, context.orientation == .horizontal,
+               projectedColumns.count > 1, currentOffset.isFinite {
+                let columns = projectedColumns.map(\.column)
+                let gap = context.gaps
+                let start = initial.columnX(at: initial.activeColumnIndex, columns: columns, gap: gap)
+                let release = start + CGFloat(currentOffset) + singleOriginOffset
+                let end = initial.columnX(at: columns.count - 1, columns: columns, gap: gap)
+                    + columns[columns.count - 1].cachedWidth
+                let view = min(max(-gap, end + gap - viewportSpan), max(-gap, release))
+                for index in [initial.activeColumnIndex, projectedState.activeColumnIndex] where columns.indices.contains(index) {
+                    let x = initial.columnX(at: index, columns: columns, gap: gap)
+                    guard x >= view - 0.5, x + columns[index].cachedWidth <= view + viewportSpan + 0.5 else { continue }
+                    projectedState = initial
+                    projectedState.activeColumnIndex = index
+                    projectedState.jumpOffset(to: view - x)
+                    projectedState.explicitlyAlignedNodeId = nil
+                    projectedState.fullscreenViewportRestore = nil
+                    projectedState.activatePrevColumnOnRemoval = nil
+                    break
+                }
+            }
 
             projectedState.rebaseOffset(by: -singleOriginOffset)
             projectedState.preservesGestureOffset = effectiveSettings(in: context.workspaceId)

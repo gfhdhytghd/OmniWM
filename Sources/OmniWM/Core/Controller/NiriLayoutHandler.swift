@@ -116,6 +116,42 @@ enum StructuralMutationOutcome: Equatable {
         case window(WindowHandle)
     }
 
+    private var pendingLanding: (workspace: WorkspaceDescriptor.ID, token: WindowToken, source: WindowToken?, pointer: Bool)?
+
+    func cancelLanding(in workspace: WorkspaceDescriptor.ID? = nil) {
+        guard let pendingLanding, workspace == nil || pendingLanding.workspace == workspace else { return }
+        self.pendingLanding = nil
+        HyprVFocusBorder(0)
+    }
+
+    private func deferWhileScrolling(_ window: NiriWindow, in ws: WorkspaceDescriptor.ID, pointer: Bool) -> Bool {
+        guard HyprVEnabled(), let controller, controller.motionPolicy.animationsEnabled,
+              let engine = controller.niriEngine, let monitor = controller.workspaceManager.monitor(for: ws),
+              resolvedOrientation(for: ws, monitor: monitor, engine: engine) == .horizontal,
+              controller.workspaceManager.animationDriver.hasMotion(in: ws),
+              !controller.workspaceManager.animationDriver.hasUserMotion(in: ws)
+        else { return false }
+        controller.layoutRefreshController.startScrollAnimation(for: ws)
+        guard hasScrollAnimation(for: ws) else { return false }
+        pendingLanding = (ws, window.token, controller.workspaceManager.nativeManagedFocusToken, pointer)
+        HyprVFocusBorder(UInt32(window.token.windowId))
+        return true
+    }
+
+    func finishLanding(in ws: WorkspaceDescriptor.ID) {
+        guard let landing = pendingLanding, landing.workspace == ws else { return }
+        defer { cancelLanding(in: ws) }
+        guard let controller, controller.activeWorkspace()?.id == ws,
+              controller.automationRefusal == nil, !controller.isSystemModalFocusActive,
+              controller.workspaceManager.nativeManagedFocusToken == landing.source,
+              controller.isManagedWindowDisplayable(landing.token),
+              let node = controller.niriEngine?.findNode(for: landing.token, in: ws),
+              controller.workspaceManager.niriViewportState(for: ws).selectedNodeId == node.id else { return }
+        controller.focusWindow(landing.token, origin: landing.pointer ? .focusFollowsMouse : .primaryNavigation,
+                               raisesWindow: false, defersRetryRaise: true, requiresWorkerRaise: true,
+                               queuesCoveredFocus: true)
+    }
+
     var scrollAnimationByDisplay: [CGDirectDisplayID: WorkspaceDescriptor.ID] = [:]
     var laidOutExclusions: [WorkspaceDescriptor.ID: Set<WindowToken>] = [:]
     var stackFramesBeforeExclusion: [WorkspaceDescriptor.ID: [WindowToken: CGRect]] = [:]
@@ -168,6 +204,11 @@ enum StructuralMutationOutcome: Equatable {
         {
             let primaryNavigation = !raisesWindow && defersRetryRaise
             let crossesFullscreen = primaryNavigation && hasFullscreenOverlap(with: selectedWindow, in: workspaceId)
+            if primaryNavigation && !crossesFullscreen && deferWhileScrolling(selectedWindow, in: workspaceId, pointer: false) {
+                requestLayoutCommandRelayout(in: workspaceId)
+                return
+            }
+            cancelLanding()
             controller.focusWindow(
                 selectedWindow.token,
                 origin: primaryNavigation && !crossesFullscreen ? .primaryNavigation : .keyboardOrProgrammatic,
@@ -260,6 +301,8 @@ enum StructuralMutationOutcome: Equatable {
                 engine: engine
             )
         }
+        if shouldStartScrollAnimation && deferWhileScrolling(window, in: workspaceId, pointer: true) { return }
+        cancelLanding()
         // Keep cross-app focus IPC off the display-link thread during pointer-driven scrolling.
         controller.focusWindow(
             window.token, origin: .focusFollowsMouse,

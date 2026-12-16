@@ -39,6 +39,7 @@ extension MouseEventHandler {
         strip: PressedStrip? = nil
     ) -> Bool {
         guard let controller else { return false }
+        controller.niriLayoutHandler.cancelLanding()
         guard canHandleManagedMouseInteraction(controller: controller) else { return false }
 
         if shouldBlockOwnWindowInput(at: location) {

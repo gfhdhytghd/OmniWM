@@ -10,3 +10,4 @@ void HyprVStart(HyprVDrag handler);
 bool HyprVEnabled(void);
 void HyprVRestack(const char *request);
 void HyprVSetDragElement(void *element);
+void HyprVFocusBorder(uint32_t wid);

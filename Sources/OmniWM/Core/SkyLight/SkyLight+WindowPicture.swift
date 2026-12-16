@@ -5,17 +5,6 @@ import CoreGraphics
 import Foundation
 
 extension SkyLight {
-    func scrollBackingImage(_ id: Int, size: CGSize, scale: CGFloat) -> CGImage? {
-        guard var wid = UInt32(exactly: id), wid != 0, let capture = surfaces.captureWindowList else { return nil }
-        // A display crop omits off-screen pixels. Never stretch it over a complete tile.
-        let options: UInt32 = (1 << 11) | (1 << 15)
-        guard let images = capture(getMainConnectionID(), &wid, 1, options)?.takeRetainedValue(),
-              let image = Self.firstCapturedImage(in: images),
-              abs(CGFloat(image.width) - size.width * scale) <= 2,
-              abs(CGFloat(image.height) - size.height * scale) <= 2 else { return nil }
-        return image
-    }
-
     func windowPictureDeferred(for token: WindowToken) async throws -> CGImage? {
         try Task.checkCancellation()
         guard let wid = UInt32(exactly: token.windowId), wid != 0,

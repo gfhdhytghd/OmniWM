@@ -99,6 +99,7 @@ extension NiriLayoutHandler {
                 activeWorkspaceIds: activeWorkspaceIds(controller: controller)
             )
             controller.layoutRefreshController.stopScrollAnimation(for: displayId)
+            finishLanding(in: wsId)
             controller.mouseEventHandler.handleNiriAnimationsSettled(in: wsId)
         }
     }
@@ -162,11 +163,6 @@ extension NiriLayoutHandler {
         )
 
         let commitStart = trace ? CACurrentMediaTime() : 0
-        if animationTime != nil, !isInteractiveMove,
-           resolvedOrientation(for: wsId, monitor: monitor, engine: engine) == .horizontal {
-            HyprVScrollStrip.shared.draw(controller, engine: engine, ws: wsId, monitor: monitor,
-                moving: controller.workspaceManager.animationDriver.hasMotion(in: wsId) && !settlesAnimation)
-        }
         let applied = controller.layoutRefreshController.executeLayoutPlan(plan)
         if trace {
             recordScrollTickBreakdown(
@@ -291,6 +287,7 @@ extension NiriLayoutHandler {
         guard let controller else { return false }
         let driver = controller.workspaceManager.animationDriver
         let engine = controller.niriEngine
+        cancelLanding(in: workspaceId)
         let hadViewportMotion = driver.hasMotion(in: workspaceId)
         terminateViewportGesture(for: workspaceId, disposition: gestureDisposition)
         driver.removeMotions(for: [workspaceId])
