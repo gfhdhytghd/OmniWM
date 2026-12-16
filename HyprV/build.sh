@@ -28,10 +28,24 @@ for key in CFBundleName CFBundleDisplayName; do
     plutil -replace "$key" -string 'OmniWM HyprV' "$d/Info.plist"
 done
 plutil -replace OMNIWMGitHash -string "$(git rev-parse --short HEAD)" "$d/Info.plist"
-codesign -fs - "$d/Frameworks/libOmniWMNowPlaying.dylib"
-codesign -fs - "$d/MacOS/omniwmctl"
-codesign -fs - --entitlements OmniWM.entitlements "$bundle"
+identity="${SIGN_IDENTITY:--}"
+codesign -fs "$identity" "$d/Frameworks/libOmniWMNowPlaying.dylib"
+codesign -fs "$identity" "$d/MacOS/omniwmctl"
+codesign -fs "$identity" --entitlements OmniWM.entitlements "$bundle"
 codesign --verify --deep --strict "$bundle"
 if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$bundle" "$app"
 echo "$app"
+if [[ ${1:-} == --install ]]; then
+    dest="$HOME/Applications/OmniWM HyprV.app"
+    mkdir -p "$HOME/Applications"
+    if [[ -d "$dest" ]]; then
+        old=$(codesign -d -r- "$dest" 2>&1 | sed -n 's/^designated => //p')
+        if [[ -n "$old" ]] && ! codesign --verify -R="$old" "$app" 2>/dev/null; then
+            echo "Signature requirement changed. macOS may request permissions again." >&2
+        fi
+    fi
+    ditto "$app" "$dest"
+    codesign --verify --deep --strict "$dest"
+    echo "Installed $dest"
+fi
