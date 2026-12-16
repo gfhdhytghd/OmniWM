@@ -75,7 +75,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--hyprv-preflight") {
             let prompt = CommandLine.arguments.contains("--request-accessibility")
             let trusted = AXIsProcessTrustedWithOptions([axTrustedCheckOptionPrompt: prompt] as CFDictionary)
-            let capture = CGPreflightScreenCaptureAccess()
+            let capture = CGPreflightScreenCaptureAccess() ||
+                (CommandLine.arguments.contains("--request-screen-capture") && CGRequestScreenCaptureAccess())
             print("accessibility=\(trusted) screenCapture=\(capture)")
             exit(trusted ? 0 : 1)
         }
