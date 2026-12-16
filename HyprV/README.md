@@ -12,7 +12,7 @@ This is an upgrade for an existing HyprV laptop profile. Keep the panel, mode an
 
 - Option-drag moves a float or carries a tiled window interactively. Option-Shift-drag resizes. Tiled changes use the selected window token and the native layout engine.
 - Three fingers toggle the terminal vertically and AI Hub horizontally. Option changes those actions to Calendar and column movement.
-- Four-finger scrolling and workspace slides use OmniWM's gesture settings. With overscroll disabled, horizontal travel stops at the end columns. The settling spring limits forward velocity to avoid overshooting its target. A confirmed workspace handoff blends into the live desktop for 95 ms.
+- Option with a vertical four-finger swipe opens native Mission Control. Unmodified four-finger scrolling and workspace slides use OmniWM's gesture settings. With overscroll disabled, horizontal travel stops at the end columns. The settling spring limits forward velocity to avoid overshooting its target. A confirmed workspace handoff blends into the live desktop for 95 ms.
 - A focus change can reorder floating windows behind the focused tile. The helper skips modal windows, attached sheets and same-app targets. This is best-effort ordering. The dropdown uses a regular titlebar-free Kitty window for reliable hiding and border tracking.
 - The bundled CLI supports `omniwmctl hyprv term|hub|calendar|overview|battery`.
 

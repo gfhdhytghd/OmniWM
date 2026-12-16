@@ -173,7 +173,7 @@ static void action(NSString *key) {
     if ([@[ @"hub", @"term", @"calendar" ] containsObject:key])
         toggle(key);
     else if ([key isEqual:@"overview"])
-        command(@[ @"toggle-overview" ]);
+        run(@"/usr/bin/open", @[ @"/System/Applications/Mission Control.app" ]);
     else if ([key isEqual:@"battery"]) {
         run(path(@"mode"), @[ @"battery" ]);
     } else if ([key isEqual:@"access"])
@@ -208,8 +208,10 @@ static void swipe(int n, float dx, float dy, BOOL opt) {
         action(@"calendar");
     else if (n == 3)
         command(@[ @"move-column", dx > 0 ? @"right" : @"left" ]);
+    else if (n == 4 && opt && vert)
+        action(@"overview");
     else if (n == 4 && opt)
-        command(@[ vert ? @"toggle-overview" : @"toggle-column-tabbed" ]);
+        command(@[ @"toggle-column-tabbed" ]);
 }
 static int fingers(void *dev, Touch *t, int n, double time, int f) {
     static int count;
