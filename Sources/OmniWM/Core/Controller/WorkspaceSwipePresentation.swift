@@ -321,7 +321,7 @@ extension WorkspaceSwipePresentation {
         flight.handoff?.cancel()
         flight.settlement?.onChange = nil
         controller?.axManager.workspaceFrameSettlements.removeAll { $0 === flight.settlement }
-        if !keepingPreview { previews[monitorId]?.stop() }
+        if !keepingPreview { previews[monitorId]?.stop(blendIntoDesktop: reason == "completed") }
         if preparation?.monitor.id == monitorId { preparation = nil }
         trace(reason, progress: flight.progress, flightSerial: flight.serial)
         controller?.surfaceReconciler.noteWorldChanged()

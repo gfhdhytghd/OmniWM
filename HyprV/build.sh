@@ -1,0 +1,37 @@
+#!/bin/bash
+# Local ad-hoc build only. Upstream release and notarization remain separate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+export LIBRARY_PATH="$(Scripts/ghostty-preflight.sh print-library-dir)${LIBRARY_PATH:+:$LIBRARY_PATH}"
+swift="${SWIFTLY_HOME_DIR:-$HOME/.swiftly}/bin/swift"
+args=(--arch arm64 -c "${CONFIG:-debug}" -j "${JOBS:-6}")
+"$swift" build "${args[@]}"
+bin=$("$swift" build "${args[@]}" --show-bin-path)
+app="$PWD/dist/OmniWM HyprV.app"
+mkdir -p dist
+stage=$(mktemp -d "$PWD/dist/stage.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+bundle="$stage/OmniWM HyprV.app"
+d="$bundle/Contents"
+mkdir -p "$d/MacOS" "$d/Frameworks" "$d/Resources/Licenses"
+cp "$bin"/{OmniWM,omniwmctl} "$d/MacOS/"
+cp "$bin/libOmniWMNowPlaying.dylib" "$d/Frameworks/"
+cp -R "$bin/OmniWM_OmniWM.bundle" "$d/Resources/"
+cp Resources/AppIcon.icns "$d/Resources/"
+cp Resources/Licenses/*.txt "$d/Resources/Licenses/"
+cp Sources/OmniWMLuau/LICENSE.txt "$d/Resources/Licenses/Luau-LICENSE.txt"
+cp Sources/OmniWMLuau/lua_LICENSE.txt "$d/Resources/Licenses/Lua-LICENSE.txt"
+cp Info.plist "$d/"
+plutil -replace CFBundleIdentifier -string app.hyprv.OmniWM "$d/Info.plist"
+for key in CFBundleName CFBundleDisplayName; do
+    plutil -replace "$key" -string 'OmniWM HyprV' "$d/Info.plist"
+done
+plutil -replace OMNIWMGitHash -string "$(git rev-parse --short HEAD)" "$d/Info.plist"
+codesign -fs - "$d/Frameworks/libOmniWMNowPlaying.dylib"
+codesign -fs - "$d/MacOS/omniwmctl"
+codesign -fs - --entitlements OmniWM.entitlements "$bundle"
+codesign --verify --deep --strict "$bundle"
+if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
+mv "$bundle" "$app"
+echo "$app"

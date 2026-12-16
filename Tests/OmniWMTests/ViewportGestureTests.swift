@@ -36,6 +36,28 @@ final class ViewportGestureTests: XCTestCase {
         return state
     }
 
+    func testHorizontalBoundsUseCenteredEndColumnsWhenNeighborsOverflow() throws {
+        let columns = columns([600, 600, 600])
+        let geometry = NiriViewportGeometry(gap: 10, viewportSpan: 1000, orientation: .horizontal)
+        let state = makeState(activeColumnIndex: 1, viewOffset: -200)
+        let bounds = try XCTUnwrap(state.gestureOffsetBounds(
+            columns: columns, geometry: geometry, snapToColumn: true,
+            centerMode: .onOverflow, alwaysCenterSingleColumn: false
+        ))
+        XCTAssertEqual(bounds, -610 ... 610)
+
+        for (offset, edgeIndex) in [(bounds.lowerBound, 0), (bounds.upperBound, 2)] {
+            var landed = state
+            let edgeOffset = Double(state.viewOffset) + offset
+            landed.endGesture(
+                currentOffset: edgeOffset, projectedOffset: edgeOffset,
+                columns: columns, geometry: geometry, motion: .disabled, centerMode: .onOverflow
+            )
+            XCTAssertEqual(landed.activeColumnIndex, edgeIndex)
+            XCTAssertEqual(landed.viewOffset, -200)
+        }
+    }
+
     func testMomentumWithoutVelocityStaysAtCurrentColumn() {
         var state = makeState()
         state.endGesture(

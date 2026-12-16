@@ -20,9 +20,15 @@ extension MouseEventHandler {
         timestamp: TimeInterval = CACurrentMediaTime()
     ) {
         guard let controller else { return }
-        let insetFrame = controller.niriWorkingFrame(for: monitor)
+        let geometry = controller.niriInteractionGeometry(for: monitor)
         let driver = controller.workspaceManager.animationDriver
-        let viewportSpan = orientation == .horizontal ? insetFrame.width : insetFrame.height
+        let context = NiriInteractionContext(
+            workspaceId: wsId,
+            motion: controller.motionPolicy.snapshot(),
+            workingFrame: geometry.workingFrame,
+            gaps: geometry.innerGap,
+            orientation: orientation
+        )
 
         if !driver.hasGesture(in: wsId) {
             guard !engine.columns(in: wsId).isEmpty else { return }
@@ -53,12 +59,20 @@ extension MouseEventHandler {
         }
         state.viewportGestureSessionID = gestureSessionID
 
+        let offsetBounds = orientation == .horizontal ? engine.projectedGestureOffsetBounds(
+            state: controller.workspaceManager.niriViewportState(for: wsId),
+            context: context,
+            viewFrame: monitor.frame,
+            scale: geometry.scale,
+            snapToColumn: controller.settings.gestures.trackpadScrollStyle == .snap
+        ) : nil
         driver.updateGesture(
             in: wsId,
             delta: Double(delta),
             timestamp: timestamp,
             isTrackpad: true,
-            viewportWidth: Double(viewportSpan)
+            viewportWidth: Double(context.primarySpan),
+            offsetBounds: offsetBounds
         )
         controller.layoutRefreshController.startScrollAnimation(for: wsId, forGesture: true)
     }

@@ -162,6 +162,37 @@ final class AnimationDriverTests: XCTestCase {
         XCTAssertEqual(live, 50)
     }
 
+    func testTrackpadBoundaryDiscardsOutwardMovementAndReleaseVelocity() throws {
+        for direction in [-1.0, 1.0] {
+            let driver = AnimationDriver()
+            let viewportWidth = AnimationDriver.gestureWorkingAreaMovement / 2
+            driver.beginGesture(in: workspaceId, isTrackpad: true)
+
+            func update(_ delta: Double, at timestamp: TimeInterval) {
+                driver.updateGesture(
+                    in: workspaceId, delta: delta * direction, timestamp: timestamp,
+                    isTrackpad: true, viewportWidth: viewportWidth, offsetBounds: -100 ... 100
+                )
+            }
+
+            update(80, at: 1)
+            update(800, at: 1.01)
+            update(400, at: 1.02)
+            let edge = try XCTUnwrap(driver.sampleGestureEnd(
+                in: workspaceId, viewportWidth: viewportWidth, timestamp: 1.03
+            ))
+            XCTAssertEqual(edge.relativeOffset, 100 * direction)
+            XCTAssertEqual(edge.relativeProjectedOffset, edge.relativeOffset)
+
+            update(-4, at: 1.04)
+            let reversed = try XCTUnwrap(driver.sampleGestureEnd(
+                in: workspaceId, viewportWidth: viewportWidth, timestamp: 1.05
+            ))
+            XCTAssertEqual(reversed.relativeOffset, 98 * direction)
+            XCTAssertLessThanOrEqual(reversed.relativeProjectedOffset * direction, 98)
+        }
+    }
+
     func testGestureEndAfterStillTailProjectsCurrentOffset() {
         let driver = AnimationDriver()
         driver.beginGesture(in: workspaceId, isTrackpad: true)

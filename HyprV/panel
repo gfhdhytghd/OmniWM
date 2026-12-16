@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -eu
+cd "$HOME/.config/hyprv"
+case "$1" in
+hub)
+ export AIHUB_FIREFOX_BIN="$PWD/firefox"
+ exec /opt/homebrew/opt/node@24/bin/node "$HOME/data/AIHub/scripts/aihub-firefox.js";;
+term)
+ echo $$ > term.pid
+ export XDG_RUNTIME_DIR="${TMPDIR%/}"
+ cd "$HOME"
+ exec /Applications/kitty.app/Contents/MacOS/kitty +kitten panel --edge=none --layer=top --focus-policy=on-demand \
+   --columns=1056px --lines=201px --margin-top=60 -o macos_ns_window_layer=NSFloatingWindowLevel \
+   -o remember_window_size=no -o hide_window_decorations=titlebar-only;;
+calendar)
+ echo $$ > calendar.pid
+ exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$HOME/Library/Application Support/HyprV/Calendar" --no-first-run --no-default-browser-check --app=https://calendar.google.com/calendar/u/0/r;;
+esac

@@ -151,14 +151,16 @@ final class AnimationDriver {
         delta: Double,
         timestamp: TimeInterval,
         isTrackpad: Bool,
-        viewportWidth: Double
+        viewportWidth: Double,
+        offsetBounds: ClosedRange<Double>? = nil
     ) {
         guard case let .gesture(gesture) = motions[workspaceId], gesture.isTrackpad == isTrackpad else { return }
         gesture.update(
             delta: delta,
             timestamp: timestamp,
             viewportWidth: viewportWidth,
-            livenessTimestamp: gestureLivenessNow()
+            livenessTimestamp: gestureLivenessNow(),
+            offsetBounds: offsetBounds
         )
     }
 
@@ -174,7 +176,8 @@ final class AnimationDriver {
             delta: 0,
             timestamp: timestamp ?? CACurrentMediaTime(),
             viewportWidth: viewportWidth,
-            livenessTimestamp: gestureLivenessNow()
+            livenessTimestamp: gestureLivenessNow(),
+            offsetBounds: gesture.offsetBounds
         )
         return GestureEndSample(
             relativeOffset: gesture.relativeOffset,
@@ -244,6 +247,7 @@ extension AnimationDriver {
         let sessionID: GestureSessionID
         private(set) var normFactor: Double = 1.0
         private(set) var lastUpdateTime: TimeInterval
+        private(set) var offsetBounds: ClosedRange<Double>?
 
         init(
             isTrackpad: Bool,
@@ -268,14 +272,16 @@ extension AnimationDriver {
 
         var relativeProjectedOffset: Double {
             let projectedOffset = relativeOffset - velocity / DecelerationAnimation.decayRate
-            return projectedOffset.isFinite ? projectedOffset : relativeOffset
+            guard projectedOffset.isFinite else { return relativeOffset }
+            return offsetBounds.map { projectedOffset.clamped(to: $0) } ?? projectedOffset
         }
 
         func update(
             delta: Double,
             timestamp: TimeInterval,
             viewportWidth: Double,
-            livenessTimestamp: TimeInterval
+            livenessTimestamp: TimeInterval,
+            offsetBounds: ClosedRange<Double>?
         ) {
             guard delta.isFinite,
                   timestamp.isFinite,
@@ -287,6 +293,14 @@ extension AnimationDriver {
             if isTrackpad {
                 let nextNormFactor = viewportWidth / AnimationDriver.gestureWorkingAreaMovement
                 normFactor = nextNormFactor.isFinite ? nextNormFactor : 1
+            }
+            self.offsetBounds = offsetBounds
+            if let offsetBounds, normFactor > 0 {
+                let offset = relativeOffset
+                if offset <= offsetBounds.lowerBound || offset >= offsetBounds.upperBound {
+                    let boundedOffset = offset.clamped(to: offsetBounds)
+                    tracker.stop(at: boundedOffset / normFactor, timestamp: timestamp)
+                }
             }
         }
     }
@@ -389,7 +403,9 @@ extension AnimationDriver {
                 SpringAnimation(
                     from: origin.from,
                     to: Double(next.viewOffset),
-                    initialVelocity: origin.velocity,
+                    initialVelocity: config.landingVelocity(
+                        from: origin.from, to: Double(next.viewOffset), proposed: origin.velocity
+                    ),
                     startTime: time,
                     config: config,
                     displayRefreshRate: next.displayRefreshRate

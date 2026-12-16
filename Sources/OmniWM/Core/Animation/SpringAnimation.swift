@@ -73,6 +73,14 @@ struct SpringConfig: Equatable {
         )
     }
 
+    // For critical damping, monotone travel requires 0 <= v/distance <= sqrt(k).
+    // Carry only forward momentum and never pass through the landing position.
+    func landingVelocity(from: Double, to: Double, proposed: Double) -> Double {
+        guard dampingRatio == 1, stiffness > 0, proposed.isFinite else { return proposed }
+        let limit = (to - from) * sqrt(stiffness)
+        return min(max(proposed, min(0, limit)), max(0, limit))
+    }
+
     var isFiniteAndConvergent: Bool {
         dampingRatio.isFinite
             && dampingRatio > 0

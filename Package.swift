@@ -32,6 +32,9 @@ let package = Package(
         .package(url: "https://github.com/mattt/swift-toml.git", revision: "827506c90475e82d5a7f191f950fb3025cbdc0d6")
     ],
     targets: [
+        .target(name: "HyprVInput", linkerSettings: [
+            .linkedFramework("Cocoa"), .linkedFramework("ApplicationServices")
+        ]),
         .binaryTarget(
             name: "GhosttyKit",
             path: "Frameworks/GhosttyKit.xcframework"
@@ -162,6 +165,7 @@ let package = Package(
             name: "OmniWM",
             dependencies: [
                 "GhosttyKit",
+                "HyprVInput",
                 "OmniWMAutomation",
                 "OmniWMIPC",
                 "OmniWMAudioTap",

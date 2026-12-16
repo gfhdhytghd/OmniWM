@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#import "HyprVInput.h"
+static HyprVDrag dragHandler;
+#import <ApplicationServices/ApplicationServices.h>
+#import <Cocoa/Cocoa.h>
+#import <dlfcn.h>
+#import <math.h>
+
+static NSString *dir;
+static NSString *path(NSString *file) { return [dir stringByAppendingPathComponent:file]; }
+static void run(NSString *exe, NSArray *args) {
+    NSTask *t = [NSTask new];
+    t.launchPath = exe;
+    t.arguments = args;
+    t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+    t.standardError = t.standardOutput;
+    NSError *err = nil;
+    if (![t launchAndReturnError:&err])
+        NSLog(@"%@", err);
+}
+static void command(NSArray *args) {
+    run([NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:@"omniwmctl"],
+        [@[ @"command" ] arrayByAddingObjectsFromArray:args]);
+}
+static NSRunningApplication *panel(NSString *key) {
+    int pid = [[NSString stringWithContentsOfFile:path([key stringByAppendingString:@".pid"])
+                                         encoding:NSUTF8StringEncoding
+                                            error:nil] intValue];
+    if (pid < 2)
+        return nil;
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    NSString *bid = @{
+        @"hub" : @"org.mozilla.firefox",
+        @"term" : @"net.kovidgoyal.kitty",
+        @"calendar" : @"com.google.Chrome"
+    }[key];
+    return [app.bundleIdentifier isEqual:bid] ? app : nil;
+}
+static id attr(AXUIElementRef obj, CFStringRef key) {
+    CFTypeRef val = NULL;
+    if (obj)
+        AXUIElementCopyAttributeValue(obj, key, &val);
+    return CFBridgingRelease(val);
+}
+static id win(NSRunningApplication *app) {
+    if (!app)
+        return nil;
+    AXUIElementRef a = AXUIElementCreateApplication(app.processIdentifier);
+    id w = attr(a, kAXFocusedWindowAttribute) ?: [attr(a, kAXWindowsAttribute) firstObject];
+    CFRelease(a);
+    return w;
+}
+static void frame(id w, CGPoint pt, CGSize sz) {
+    if (!w)
+        return;
+    AXUIElementRef el = (__bridge AXUIElementRef)w;
+    AXValueRef p = AXValueCreate(kAXValueCGPointType, &pt), s = AXValueCreate(kAXValueCGSizeType, &sz);
+    AXUIElementSetAttributeValue(el, kAXSizeAttribute, s);
+    AXUIElementSetAttributeValue(el, kAXPositionAttribute, p);
+    CFRelease(s);
+    CFRelease(p);
+}
+static void later(double t, dispatch_block_t b) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(),
+                   b);
+}
+static void place(NSString *key, int tries) {
+    NSRunningApplication *app = panel(key);
+    id w = AXIsProcessTrusted() ? win(app) : nil;
+    if (!AXIsProcessTrusted())
+        return;
+    if (!w) {
+        if (tries > 0)
+            later(.25, ^{
+              place(key, tries - 1);
+            });
+        return;
+    }
+    if ([[attr((__bridge AXUIElementRef)w, kAXModalAttribute) description] boolValue] ||
+        ![attr((__bridge AXUIElementRef)w, kAXSubroleAttribute) isEqual:@"AXStandardWindow"]) return;
+    NSScreen *screen = NSScreen.mainScreen;
+    for (NSScreen *s in NSScreen.screens)
+        if (NSPointInRect(NSEvent.mouseLocation, s.frame))
+            screen = s;
+    NSRect r = screen.frame;
+    BOOL side = [key isEqual:@"hub"];
+    CGFloat width = MIN(NSWidth(r) - 20, side ? 360 : 1080);
+    CGFloat height =
+        MIN(NSHeight(r) - 72, side ? NSHeight(r) : ([key isEqual:@"term"] ? 225 : NSHeight(r) * .6));
+    if ([key isEqual:@"calendar"])
+        width = NSWidth(r) * .592;
+    CGPoint pt = CGPointMake(side ? NSMaxX(r) - width - 10 : NSMidX(r) - width / 2,
+                             NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(r) + 60);
+    if ([key isEqual:@"calendar"])
+        pt.x = NSMinX(r) + NSWidth(r) * .4;
+    frame(w, pt, CGSizeMake(width, height));
+}
+static BOOL hasRealWindow(pid_t pid) {
+    NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
+    if (!all.count)
+        return YES;
+    for (NSDictionary *w in all) {
+        if ([w[@"kCGWindowOwnerPID"] intValue] != pid || [w[@"kCGWindowLayer"] intValue] != 0)
+            continue;
+        NSDictionary *r = w[@"kCGWindowBounds"];
+        if ([r[@"Height"] doubleValue] > 100 && [r[@"Width"] doubleValue] > 180)
+            return YES;
+    }
+    return NO;
+}
+static NSMutableSet *starting;
+static void toggle(NSString *key) {
+    NSRunningApplication *app = panel(key);
+    if ([starting containsObject:key])
+        return;
+    if (app && [key isEqual:@"hub"] && !hasRealWindow(app.processIdentifier)) {
+        // A closed last Firefox window leaves an empty app on macOS.
+        [starting addObject:key];
+        later(.45, ^{
+          if (!app.terminated && !hasRealWindow(app.processIdentifier))
+              [app terminate];
+          later(1.4, ^{
+            [starting removeObject:key];
+            if (app.terminated)
+                toggle(key);
+          });
+        });
+        return;
+    }
+    if (app) {
+        if (!app.hidden) {
+            [app hide];
+            return;
+        }
+        [app unhide];
+        [app activateWithOptions:0];
+        later(.22, ^{
+          place(key, 5);
+        });
+        return;
+    }
+    [starting addObject:key];
+    run(path(@"panel"), @[ key ]);
+    later(.6, ^{
+      place(key, 45);
+    });
+    later(2.7, ^{
+      place(key, 5);
+    });
+    later(2.8, ^{
+      [starting removeObject:key];
+    });
+}
+#import "Reorder.h"
+static void action(NSString *key) {
+
+    if ([key isEqual:@"position"]) {
+        for (NSString *k in @[ @"hub", @"term", @"calendar" ])
+            if (panel(k))
+                place(k, 0);
+        return;
+    }
+    if ([@[ @"hub", @"term", @"calendar" ] containsObject:key])
+        toggle(key);
+    else if ([key isEqual:@"overview"])
+        command(@[ @"toggle-overview" ]);
+    else if ([key isEqual:@"battery"]) {
+        run(path(@"mode"), @[ @"battery" ]);
+    } else if ([key isEqual:@"access"])
+        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)
+                                          @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES});
+}
+typedef struct {
+    float x, y;
+} Vec;
+typedef struct {
+    int frame;
+    double time;
+    int id, state, a, b;
+    Vec pos, velocity;
+    float size;
+    int c;
+    float angle, major, minor;
+    Vec mm, vmm;
+    int d[2];
+    float density;
+} Touch;
+static void swipe(int n, float dx, float dy, BOOL opt) {
+    BOOL vert = fabs(dy) > fabs(dx);
+    [[NSString stringWithFormat:@"%d %@ %@", n, vert ? @"vertical" : @"horizontal",
+                                opt ? @"option" : @"plain"] writeToFile:path(@"last-gesture")
+                                                             atomically:YES
+                                                               encoding:NSUTF8StringEncoding
+                                                                  error:nil];
+    if (n == 3 && !opt)
+        action(vert ? @"term" : @"hub");
+    else if (n == 3 && vert)
+        action(@"calendar");
+    else if (n == 3)
+        command(@[ @"move-column", dx > 0 ? @"right" : @"left" ]);
+    else if (n == 4 && opt)
+        command(@[ vert ? @"toggle-overview" : @"toggle-column-tabbed" ]);
+}
+static int fingers(void *dev, Touch *t, int n, double time, int f) {
+    static int count;
+    static double began, blocked;
+    static float x, y;
+    static BOOL fired, opt;
+    if (n < 3) {
+        count = 0;
+        return 0;
+    }
+    if (count == 4 && n == 3)
+        return 0;
+    if (n > 4)
+        return 0;
+    float a = 0, b = 0;
+    for (int i = 0; i < n; i++) {
+        a += t[i].pos.x / n;
+        b += t[i].pos.y / n;
+    }
+    if (count != n) {
+        count = n;
+        x = a;
+        y = b;
+        began = time;
+        fired = NO;
+        opt = (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
+               kCGEventFlagMaskAlternate) != 0;
+        return 0;
+    }
+    if (!fired && time > blocked && time - began > .04 && time - began < 1.2 &&
+        MAX(fabs(a - x), fabs(b - y)) > .085) {
+        fired = YES;
+        blocked = time + .42;
+        float dx = a - x, dy = b - y;
+        BOOL modifier = opt;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          swipe(n, dx, dy, modifier);
+        });
+    }
+    return 0;
+}
+static int listenTouches(void) {
+    void *lib =
+        dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY);
+    if (!lib)
+        return 0;
+    CFArrayRef (*list)(void) = dlsym(lib, "MTDeviceCreateList");
+    void (*reg)(void *, void *) = dlsym(lib, "MTRegisterContactFrameCallback");
+    void (*start)(void *, int) = dlsym(lib, "MTDeviceStart");
+    if (!list || !reg || !start)
+        return 0;
+    static CFArrayRef devices;
+    devices = list();
+    if (!devices)
+        return 0;
+    for (id d in (__bridge NSArray *)devices) {
+        reg((__bridge void *)d, fingers);
+        start((__bridge void *)d, 0);
+    }
+    return (int)CFArrayGetCount(devices);
+}
+#import "Edge.h"
+#import "Extras.h"
+
+void HyprVStart(HyprVDrag handler) {
+    if (dragHandler || !handler)
+        return;
+    dir = [NSHomeDirectory() stringByAppendingPathComponent:@".config/hyprv"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:path(@"integrated")])
+        return;
+    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:@"app.hyprv.input"].count)
+        return;
+    dragHandler = handler;
+    starting = [NSMutableSet set];
+    int n = listenTouches();
+    [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved
+                                           handler:^(NSEvent *e) {
+                                             checkEdges(e);
+                                           }];
+    [NSDistributedNotificationCenter.defaultCenter
+        addObserverForName:@"app.hyprv.action"
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+                  if ([@[ @"hub", @"term", @"calendar", @"overview", @"battery" ] containsObject:note.object])
+                      action(note.object);
+                }];
+    void (^refresh)(NSTimer *) = ^(NSTimer *timer) {
+      enableMouse();
+      if (tap || timer == nil) {
+          NSString *status = [NSString stringWithFormat:@"trackpads=%d accessibility=%d mouse=%d", n,
+                                                        AXIsProcessTrusted(), tap != NULL];
+          [status writeToFile:path(@"integrated-status")
+                   atomically:YES
+                     encoding:NSUTF8StringEncoding
+                        error:nil];
+          [timer invalidate];
+      }
+    };
+    refresh(nil);
+    if (!tap)
+        [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:refresh];
+}
+
+bool HyprVEnabled(void) { return dragHandler != NULL; }
+void HyprVRestack(const char *request) {
+    if (dragHandler && request)
+        scheduleOrder(@(request));
+}

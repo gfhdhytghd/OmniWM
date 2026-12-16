@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+import sys,re,os
+from pathlib import Path
+p=Path.home()/'.config/omniwm'
+shell=p/'shell/shell.luau'
+
+settings=p/'settings.luau'
+t=settings.read_text()
+def write(p,s):
+ tmp=p.with_suffix('.tmp')
+ tmp.write_text(s)
+ os.replace(tmp,p)
+def change(s,section,**args):
+ a=s.index('    '+section+' = {\n')
+ b=s.index('\n    },',a)
+ block=s[a:b]
+ for k,v in args.items():
+  block,n=re.subn(r'(?m)^( +'+k+' = ).*$',lambda m:m[1]+str(v)+',',block,count=1)
+  if not n: raise ValueError(k)
+ return s[:a]+block+s[b:]
+battery='animationsEnabled = false' in t
+if sys.argv[1]=='battery':
+ battery=not battery
+ on='false' if battery else 'true'
+ t=change(t,'general',animationsEnabled=on)
+ import subprocess
+ subprocess.run(['/opt/homebrew/bin/borders','active_color='+('0x00000000' if battery else '0xffcdd6f4'),'inactive_color='+('0x00000000' if battery else '0xaa595959')],timeout=3)
+ t=change(t,'gaps',size=1 if battery else 5,left=1 if battery else 5,right=1 if battery else 5,top=2 if battery else 0,bottom=2 if battery else 10)
+write(settings,t)

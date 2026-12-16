@@ -93,26 +93,9 @@ extension ViewportState {
             fullscreenViewportRestore = nil
         }
 
-        let snapTargetOffset = result.viewPos - Double(newContainerPosition)
-        let correctedTargetOffset = result.isOverscrollBoundary ? snapTargetOffset : correctedGestureTargetOffset(
-            result: result,
-            columns: columns,
-            geometry: geometry
+        let targetOffset = gestureSnapTargetOffset(
+            result: result, position: newContainerPosition, columns: columns, geometry: geometry
         )
-        let pixel = 1.0 / Double(max(geometry.areas.scale, 1.0))
-        let snappedOffset = abs(correctedTargetOffset - snapTargetOffset) < pixel
-            ? snapTargetOffset
-            : correctedTargetOffset
-        let restoresEdgePeeks = geometry.areas.edgePeeks != nil
-            && columns.indices.contains(result.columnIndex)
-            && columns[result.columnIndex].effectiveSizingMode == .normal
-        let targetOffset = !restoresEdgePeeks ? snappedOffset : Double(viewStartRestoringEdgePeeks(
-            newContainerPosition + CGFloat(snappedOffset),
-            columns: columns,
-            areas: geometry.areas,
-            gap: geometry.gap,
-            sizeKeyPath: geometry.sizeKeyPath
-        ) - newContainerPosition)
 
         guard motion.animationsEnabled else {
             jumpOffset(to: CGFloat(targetOffset))
@@ -126,6 +109,78 @@ extension ViewportState {
         activatePrevColumnOnRemoval = nil
     }
 
+    private func gestureSnapTargetOffset(
+        result: NiriGestureSnapPlan.Point,
+        position newContainerPosition: CGFloat,
+        columns: [NiriContainer],
+        geometry: NiriGestureSnapPlan.Geometry
+    ) -> Double {
+        let snapTargetOffset = result.viewPos - Double(newContainerPosition)
+        let correctedTargetOffset = result.isOverscrollBoundary ? snapTargetOffset : correctedGestureTargetOffset(
+            result: result,
+            columns: columns,
+            geometry: geometry
+        )
+        let pixel = 1.0 / Double(max(geometry.areas.scale, 1.0))
+        let snappedOffset = abs(correctedTargetOffset - snapTargetOffset) < pixel
+            ? snapTargetOffset
+            : correctedTargetOffset
+        let restoresEdgePeeks = geometry.areas.edgePeeks != nil
+            && columns.indices.contains(result.columnIndex)
+            && columns[result.columnIndex].effectiveSizingMode == .normal
+        return !restoresEdgePeeks ? snappedOffset : Double(viewStartRestoringEdgePeeks(
+            newContainerPosition + CGFloat(snappedOffset),
+            columns: columns,
+            areas: geometry.areas,
+            gap: geometry.gap,
+            sizeKeyPath: geometry.sizeKeyPath
+        ) - newContainerPosition)
+    }
+
+    func gestureOffsetBounds(
+        columns: [NiriContainer],
+        geometry: NiriViewportGeometry,
+        snapToColumn: Bool,
+        centerMode: CenterFocusedColumn,
+        alwaysCenterSingleColumn: Bool
+    ) -> ClosedRange<Double>? {
+        guard let first = columns.first, let last = columns.last else { return nil }
+        let snap = NiriGestureSnapPlan.Geometry(
+            viewport: geometry, centerMode: centerMode,
+            alwaysCenterSingleColumn: alwaysCenterSingleColumn, columnCount: columns.count
+        )
+        let lastIndex = columns.count - 1
+        let activePosition = Double(containerPosition(
+            at: activeColumnIndex, containers: columns, gap: snap.gap, sizeKeyPath: snap.sizeKeyPath
+        ))
+        let currentStart = activePosition + Double(viewOffset)
+        let lastPosition = containerPosition(
+            at: lastIndex, containers: columns, gap: snap.gap, sizeKeyPath: snap.sizeKeyPath
+        )
+        let leading: Double
+        let trailing: Double
+        if !snapToColumn {
+            leading = -snap.gaps
+            trailing = Double(lastPosition + last[keyPath: snap.sizeKeyPath] - geometry.viewportSpan) + snap.gaps
+        } else {
+            let edges = gestureSnapBounds(columns: columns, geometry: snap, lastPosition: Double(lastPosition))
+            let firstSnap = snap.isCentering ? snap.centeredViewPosition(containerPosition: 0, column: first) : edges.leading
+            let lastSnap = snap.isCentering
+                ? snap.centeredViewPosition(containerPosition: Double(lastPosition), column: last)
+                : edges.trailing
+            leading = gestureSnapTargetOffset(
+                result: .init(viewPos: firstSnap, columnIndex: 0), position: 0, columns: columns, geometry: snap
+            )
+            trailing = Double(lastPosition) + gestureSnapTargetOffset(
+                result: .init(viewPos: lastSnap, columnIndex: lastIndex),
+                position: lastPosition, columns: columns, geometry: snap
+            )
+        }
+        guard leading.isFinite, trailing.isFinite, currentStart.isFinite else { return nil }
+        guard trailing > leading, columns.count > 1 else { return 0 ... 0 }
+        return (leading - currentStart) ... (trailing - currentStart)
+    }
+
     private func findSnapPointsAndTarget(
         initialViewPos: Double,
         currentViewPos: Double,
@@ -135,8 +190,17 @@ extension ViewportState {
     ) -> NiriGestureSnapPlan.Point {
         guard !columns.isEmpty else { return NiriGestureSnapPlan.Point(viewPos: 0, columnIndex: 0) }
         var plan = consume plan
-        let bounds = plan.geometry.isCentering ? nil : gestureSnapBounds(columns: columns, plan: &plan)
+        let lastIndex = columns.count - 1
+        let bounds = plan.geometry.isCentering ? nil : gestureSnapBounds(
+            columns: columns,
+            geometry: plan.geometry,
+            lastPosition: Double(containerPosition(
+                at: lastIndex, containers: columns, gap: plan.geometry.gap, sizeKeyPath: plan.geometry.sizeKeyPath
+            ))
+        )
         if let bounds {
+            plan.appendPoint(bounds.leading, columnIndex: 0)
+            plan.appendPoint(bounds.trailing, columnIndex: lastIndex)
             plan.appendBoundedPoints(in: columns, bounds: bounds)
         } else {
             plan.appendCenteredPoints(in: columns)
@@ -222,33 +286,23 @@ extension ViewportState {
 
     private func gestureSnapBounds(
         columns: [NiriContainer],
-        plan: inout NiriGestureSnapPlan
+        geometry: NiriGestureSnapPlan.Geometry,
+        lastPosition: Double
     ) -> (leading: Double, trailing: Double) {
-        let leadingSnap = plan.geometry.snapPair(
+        let leading = geometry.snapPair(
             containerPosition: 0,
             column: columns[0],
             previousContainerSpan: nil,
-            nextContainerSpan: columns.dropFirst().first.map { Double($0[keyPath: plan.geometry.sizeKeyPath]) }
+            nextContainerSpan: columns.dropFirst().first.map { Double($0[keyPath: geometry.sizeKeyPath]) }
         ).leading
-        let lastColIdx = columns.count - 1
-        let lastContainerPosition = Double(containerPosition(
-            at: lastColIdx,
-            containers: columns,
-            gap: plan.geometry.gap,
-            sizeKeyPath: plan.geometry.sizeKeyPath
-        ))
-        let trailingSnap = plan.geometry.snapPair(
-            containerPosition: lastContainerPosition,
-            column: columns[lastColIdx],
-            previousContainerSpan: lastColIdx > 0
-                ? Double(columns[lastColIdx - 1][keyPath: plan.geometry.sizeKeyPath])
-                : nil,
+        let lastIndex = columns.count - 1
+        let trailing = geometry.snapPair(
+            containerPosition: lastPosition,
+            column: columns[lastIndex],
+            previousContainerSpan: lastIndex > 0 ? Double(columns[lastIndex - 1][keyPath: geometry.sizeKeyPath]) : nil,
             nextContainerSpan: nil
-        ).trailing - plan.geometry.viewSpan
-
-        plan.appendPoint(leadingSnap, columnIndex: 0)
-        plan.appendPoint(trailingSnap, columnIndex: lastColIdx)
-        return (leadingSnap, trailingSnap)
+        ).trailing - geometry.viewSpan
+        return (leading, trailing)
     }
 
     private func forwardGestureSnapColumn(

@@ -24,6 +24,12 @@ final class SwipeTracker {
         position = 0
     }
 
+    func stop(at position: Double, timestamp: TimeInterval) {
+        self.position = position
+        history.removeAll(keepingCapacity: true)
+        history.append(SwipeEvent(delta: 0, timestamp: timestamp))
+    }
+
     func seed(_ movement: SwipeEvent?, endingAt timestamp: TimeInterval) {
         reset()
         if let movement, movement.timestamp < timestamp, timestamp.isFinite {

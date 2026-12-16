@@ -2,6 +2,7 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import AppKit
+import HyprVInput
 import Observation
 import OmniWMIPC
 
@@ -70,6 +71,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_: Notification) {
         NSApplication.shared.setActivationPolicy(.accessory)
+        // Check the signed app itself without launching a second window manager.
+        if CommandLine.arguments.contains("--hyprv-preflight") {
+            let prompt = CommandLine.arguments.contains("--request-accessibility")
+            let trusted = AXIsProcessTrustedWithOptions([axTrustedCheckOptionPrompt: prompt] as CFDictionary)
+            let capture = CGPreflightScreenCaptureAccess()
+            print("accessibility=\(trusted) screenCapture=\(capture)")
+            exit(trusted ? 0 : 1)
+        }
         _ = OmniWMBuildInfo.executableSHA256
         bootstrapApplication()
     }
@@ -166,6 +175,29 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.sharedBootstrap?.settings = settings
         AppDelegate.sharedBootstrap?.controller = controller
         AppDelegate.sharedBootstrap?.updateCoordinator = updateCoordinator
+
+        HyprVStart { window, phase, dx, dy, width, height in
+            MainActor.assumeIsolated {
+                guard let wm = AppDelegate.sharedBootstrap?.controller, wm.automationRefusal == nil,
+                      let entry = wm.workspaceManager.entry(forWindowId: Int(window)),
+                      wm.isManagedWindowDisplayable(entry) else { return -1 }
+                guard entry.mode == .tiling else { return 0 }
+                let token = entry.token
+                if phase == 1, max(abs(dx), abs(dy)) >= 45 {
+                    let direction: Direction = abs(dx) >= abs(dy)
+                        ? (dx > 0 ? .right : .left) : (dy > 0 ? .down : .up)
+                    _ = wm.performWindowAction(.moveColumn(.direction(direction)), on: token)
+                } else if phase == 2 {
+                    if abs(dx) >= 4 {
+                        _ = wm.performWindowAction(.setContainerPrimarySpan(.setFixed(max(180, width + dx))), on: token)
+                    }
+                    if abs(dy) >= 4 {
+                        _ = wm.performWindowAction(.setWindowSecondarySpan(.setFixed(max(100, height + dy))), on: token)
+                    }
+                }
+                return 1
+            }
+        }
 
         FatalCapture.install(controllerProvider: { AppDelegate.sharedBootstrap?.controller })
         controller.pendingCrashReport = FatalCapture.consumePending()

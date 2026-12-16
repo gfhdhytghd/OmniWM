@@ -348,6 +348,41 @@ extension NiriLayoutEngine {
         }
     }
 
+    func projectedGestureOffsetBounds(
+        state: ViewportState,
+        context: NiriInteractionContext,
+        viewFrame: CGRect,
+        scale: CGFloat,
+        snapToColumn: Bool
+    ) -> ClosedRange<Double>? {
+        let settings = effectiveSettings(in: context.workspaceId)
+        guard settings.edgeOverscroll == .disabled else { return nil }
+        let projection = projectedColumns(in: context.workspaceId)
+        guard !projection.isEmpty else { return nil }
+
+        return withProjectedPrimarySpans(projection, context: context) {
+            var projectedState = state
+            projectedState.activeColumnIndex = projectedActiveColumnIndex(
+                state: state, columns: projection, in: context.workspaceId
+            )
+            return projectedState.gestureOffsetBounds(
+                columns: projection.map(\.column),
+                geometry: NiriViewportGeometry(
+                    gap: context.gaps,
+                    viewportSpan: context.primarySpan,
+                    orientation: context.orientation,
+                    workingArea: context.workingFrame,
+                    viewFrame: viewFrame,
+                    scale: scale,
+                    edgePeeks: edgePeekSpans(in: context.workspaceId)
+                ),
+                snapToColumn: snapToColumn,
+                centerMode: settings.centerFocusedColumn,
+                alwaysCenterSingleColumn: settings.alwaysCenterSingleColumn
+            )
+        }
+    }
+
     @discardableResult
     func endProjectedGesture(
         state: inout ViewportState,

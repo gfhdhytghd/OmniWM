@@ -1,0 +1,15 @@
+#!/bin/zsh
+set -eu
+[[ "$6" == --profile && "$7" == "$HOME/.mozilla/firefox-aihub" ]] || exit 1
+print 'user_pref("browser.aboutwelcome.enabled", false);\nuser_pref("browser.shell.checkDefaultBrowser", false);' >> "$7/user.js"
+/usr/bin/open -nW -a /Applications/Firefox.app --args -no-remote -profile "$7" &
+child=$!
+for i in {1..150}; do
+  pid=$(/bin/ps -axo pid=,args= | /usr/bin/awk -v dir="$7" '$2=="/Applications/Firefox.app/Contents/MacOS/firefox" && $3=="-no-remote" && $4=="-profile" && $5==dir {print $1;exit}')
+  if [[ -n "$pid" ]]; then
+    echo "$pid" > "$HOME/.config/hyprv/hub.pid"
+    break
+  fi
+  sleep .1
+done
+wait "$child"

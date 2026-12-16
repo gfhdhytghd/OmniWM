@@ -69,3 +69,21 @@ final class SpringAnimationTests: XCTestCase {
         XCTAssertTrue(animation.isComplete(at: 0))
     }
 }
+
+extension SpringAnimationTests {
+    func testFastLandingNeverPassesTheTarget() {
+        let config = SpringConfig.niriHorizontalViewMovement
+        for target in [-40.0, 40.0] {
+            let velocity = config.landingVelocity(from: 0, to: target, proposed: target * 1000)
+            let spring = SpringAnimation(from: 0, to: target, initialVelocity: velocity, startTime: 0, config: config)
+            var previous = 0.0
+            for frame in 0 ... 120 {
+                let progress = spring.value(at: Double(frame) / 120) / target
+                XCTAssertGreaterThanOrEqual(progress, previous - 1e-10)
+                XCTAssertLessThanOrEqual(progress, 1.0000001)
+                previous = progress
+            }
+            XCTAssertEqual(config.landingVelocity(from: 0, to: target, proposed: -target), 0)
+        }
+    }
+}

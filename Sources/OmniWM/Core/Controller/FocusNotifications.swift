@@ -2,6 +2,7 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import Foundation
+import HyprVInput
 
 enum OmniWMFocusNotificationKey {
     static let oldWorkspaceId = "oldWorkspaceId"
@@ -56,6 +57,18 @@ final class FocusNotificationDispatcher {
 
         let focusChanged = notifyWindowFocusIfNeeded(controller: controller)
         let workspaceChanged = notifyWorkspaceIfNeeded(currentWorkspaceId, controller: controller)
+        if HyprVEnabled(), focusChanged || workspaceChanged, let id = currentWorkspaceId,
+           controller.automationRefusal == nil {
+            let manager = controller.workspaceManager
+            let floats = manager.floatingEntries(in: id)
+                .filter { manager.isFloatingWindowDisplayable($0) }.map { String($0.windowId) }
+            if !floats.isEmpty {
+                let tiles = manager.tiledEntries(in: id).map { String($0.windowId) }
+                if !tiles.isEmpty {
+                    HyprVRestack("order:" + tiles.joined(separator: ",") + ":" + floats.joined(separator: ","))
+                }
+            }
+        }
         let monitorChanged = notifyMonitorIfNeeded(currentMonitorId, controller: controller)
 
         return ChangeSet(

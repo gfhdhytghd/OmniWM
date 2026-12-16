@@ -78,12 +78,13 @@ final class WorkspaceSwipeMotion {
         ))
         target = destination
         lastTimestamp = timestamp
+        let landing = motion.scaled(Self.springConfig)
         spring = SpringAnimation(
             from: trackedProgress,
             to: destination,
-            initialVelocity: velocity,
+            initialVelocity: landing.landingVelocity(from: trackedProgress, to: destination, proposed: velocity),
             startTime: animationTime,
-            config: motion.scaled(Self.springConfig)
+            config: landing
         )
         return true
     }

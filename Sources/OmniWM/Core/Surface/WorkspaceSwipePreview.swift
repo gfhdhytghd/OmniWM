@@ -297,7 +297,7 @@ final class WorkspaceSwipePreview {
         CATransaction.commit()
     }
 
-    func stop() {
+    func stop(blendIntoDesktop: Bool = false) {
         isWarming = false
         let previous = presentation
         let snapshot = sourceSnapshotLayer == nil ? nil : sourceSnapshot
@@ -307,8 +307,24 @@ final class WorkspaceSwipePreview {
         CATransaction.setCompletionBlock { withExtendedLifetime((previous, snapshot)) {} }
         if let panel {
             ownedWindowRegistry.unregister(panel)
-            panel.orderOut(nil)
-            panel.close()
+            if blendIntoDesktop, panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                // Keep the old presentation alive until the real windows have taken over.
+                panel.ignoresMouseEvents = true
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.095
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().alphaValue = 0
+                } completionHandler: {
+                    MainActor.assumeIsolated {
+                        panel.orderOut(nil)
+                        panel.close()
+                        withExtendedLifetime((previous, snapshot)) {}
+                    }
+                }
+            } else {
+                panel.orderOut(nil)
+                panel.close()
+            }
             backdrop.clear()
         }
         panel = nil
