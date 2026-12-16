@@ -162,6 +162,11 @@ extension NiriLayoutHandler {
         )
 
         let commitStart = trace ? CACurrentMediaTime() : 0
+        if animationTime != nil, !isInteractiveMove,
+           resolvedOrientation(for: wsId, monitor: monitor, engine: engine) == .horizontal {
+            HyprVScrollStrip.shared.draw(controller, engine: engine, ws: wsId, monitor: monitor,
+                moving: controller.workspaceManager.animationDriver.hasMotion(in: wsId) && !settlesAnimation)
+        }
         let applied = controller.layoutRefreshController.executeLayoutPlan(plan)
         if trace {
             recordScrollTickBreakdown(
