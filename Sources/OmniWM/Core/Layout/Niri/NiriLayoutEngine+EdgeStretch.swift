@@ -230,7 +230,8 @@ extension NiriLayoutEngine {
         ViewportEdgeRules(
             keepsStripEndsOnScreen: policies.keepsStripEndsOnScreen,
             centersFittingStrip: centresFittingStrip(in: workspaceId),
-            peeks: edgePeekSpans(in: workspaceId)
+            peeks: edgePeekSpans(in: workspaceId),
+            revealsOnNearestEdge: isHyprVEnabled()
         )
     }
 }

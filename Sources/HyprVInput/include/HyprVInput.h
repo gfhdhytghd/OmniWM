@@ -11,6 +11,5 @@ typedef bool (*HyprVBringPanel)(int32_t pid);
 void HyprVSetPanelHandler(HyprVBringPanel handler);
 void HyprVStart(HyprVDrag handler);
 bool HyprVEnabled(void);
-void HyprVRestack(const char *request);
 void HyprVSetDragElement(void *element);
 void HyprVFocusBorder(uint32_t wid);

@@ -112,12 +112,12 @@ extension AXEventHandler {
     }
 
     func applyWindowOrderChanged(windowId: UInt32, windowInfo: WindowServerInfo?) {
-        guard let controller,
-              case let .exact(token, _) = WindowServerIdentityResolution(windowId: windowId, info: windowInfo),
+        guard let controller else { return }
+        HyprVFloatingOrder.shared.refresh(controller)
+        guard case let .exact(token, _) = WindowServerIdentityResolution(windowId: windowId, info: windowInfo),
               controller.workspaceManager.entry(for: token) != nil
         else { return }
         applyObservedWindowOrdering(windowInfo, token: token)
-        HyprVFloatingPreview.shared.refresh(controller)
         controller.surfaceReconciler.noteRestackOccurred()
     }
 
@@ -129,7 +129,7 @@ extension AXEventHandler {
            hideBorderForNativeOrderOut(of: token, admission: admission, controller: controller)
         { return }
         applyObservedWindowOrdering(info, token: token)
-        if let controller { HyprVFloatingPreview.shared.refresh(controller) }
+        if let controller { HyprVFloatingOrder.shared.refresh(controller) }
     }
 
     @discardableResult

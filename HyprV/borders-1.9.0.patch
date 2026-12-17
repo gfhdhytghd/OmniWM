@@ -1,6 +1,6 @@
 --- a/src/border.c
 +++ b/src/border.c
-@@ -306,31 +306,20 @@
+@@ -306,31 +306,23 @@
  void border_move(struct border* border) {
 +  struct settings* settings = border_get_settings(border);
    pthread_mutex_lock(&border->mutex);
@@ -12,7 +12,10 @@
 +      SLSGetWindowBounds(border->cid, border->target_wid, &bounds) == kCGErrorSuccess) {
 +    CGFloat pad = settings->border_width + BORDER_PADDING;
 +    CGPoint pos = CGPointMake(bounds.origin.x - pad, bounds.origin.y - pad);
-+    if (!CGPointEqualToPoint(pos, border->origin)) {
++    // Resize and move notifications can arrive in either order during a layout change.
++    if (!CGSizeEqualToSize(bounds.size, border->drawing_bounds.size)) {
++      border_update_internal(border, settings);
++    } else if (!CGPointEqualToPoint(pos, border->origin)) {
 +      extern CGError SLSMoveWindow(int, uint32_t, CGPoint*);
 +      if (SLSMoveWindow(border->cid, border->wid, &pos) == kCGErrorSuccess) {
 +        border->target_bounds = bounds;
@@ -49,10 +52,25 @@
  }
 --- a/src/windows.c
 +++ b/src/windows.c
-@@ -237,2 +237,25 @@
-   SLSRequestNotificationsForWindows(cid, window_list, window_count);
-+}
-+
+@@ -11,3 +11,3 @@
+ // Loaded via dlsym in main.c
+-extern CFArrayRef (*JBSLSWindowIteratorGetCornerRadii)(CFTypeRef);
++extern CFArrayRef (*JBSLSWindowIteratorGetCornerRadii)(CFTypeRef, CFIndex);
+
+@@ -67,3 +67,3 @@
+           if (JBSLSWindowIteratorGetCornerRadii) {
+-            CFArrayRef radii_ref = JBSLSWindowIteratorGetCornerRadii(iterator);
++            CFArrayRef radii_ref = JBSLSWindowIteratorGetCornerRadii(iterator, 0);
+             if (radii_ref && CFArrayGetCount(radii_ref) > 0) {
+@@ -76,4 +76,5 @@
+
++          if (border->radius != radius) border->needs_redraw = true;
+           border->radius = radius;
+-          border->inner_radius = radius + 1;
++          border->inner_radius = radius - 1;
+           border->target_wid = wid;
+@@ -239,3 +240,27 @@
+
 +#include <notify.h>
 +static uint32_t landing_wid;
 +static uint64_t landing_generation;
@@ -74,14 +92,26 @@
 +      windows_determine_and_focus_active_window(windows);
 +    });
 +  });
- }
-@@ -240,2 +263,3 @@
++}
++
  void windows_determine_and_focus_active_window(struct table* windows) {
 +  if (landing_wid && windows_window_focus(windows, landing_wid)) return;
    int cid = SLSMainConnectionID();
 --- a/src/main.c
 +++ b/src/main.c
-@@ -234,2 +234,4 @@
+@@ -24,3 +24,3 @@
+ // Resolved via dlsym because of availability
+-CFArrayRef (* JBSLSWindowIteratorGetCornerRadii)(CFTypeRef) = NULL;
++CFArrayRef (* JBSLSWindowIteratorGetCornerRadii)(CFTypeRef, CFIndex) = NULL;
+
+@@ -165,3 +165,5 @@
+     if (lib) {
+-      JBSLSWindowIteratorGetCornerRadii = dlsym(lib, "SLSWindowIteratorGetCornerRadii");
++      JBSLSWindowIteratorGetCornerRadii = dlsym(lib, "SLSWindowIteratorGetResolvedCornerRadii");
++      if (!JBSLSWindowIteratorGetCornerRadii)
++        JBSLSWindowIteratorGetCornerRadii = dlsym(lib, "SLSWindowIteratorGetCornerRadii");
+     }
+@@ -234,2 +236,4 @@
    #endif
 +  extern void watch_hyprv_landing(struct table* windows);
 +  watch_hyprv_landing(&g_windows);

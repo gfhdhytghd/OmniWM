@@ -105,6 +105,8 @@ extension WorkspaceSwipePresentation {
             frames = [:]
         }
         let live = active && liveFrames
+        let manager = controller.workspaceManager
+        let focused = (active ? manager.nativeManagedFocusToken : nil) ?? manager.lastFocusedToken(in: id)
         var items: [WorkspaceSwipePreview.Item] = []
         for entry in entries {
             guard let handle = controller.workspaceManager.handle(for: entry.token) else { return nil }
@@ -118,7 +120,10 @@ extension WorkspaceSwipePresentation {
                 continue
             }
             guard let frame, !frame.isNull, !frame.isInfinite, frame.width > 0, frame.height > 0 else { return nil }
-            if frame.intersects(monitor.visibleFrame) { items.append(.init(handle: handle, frame: frame)) }
+            if frame.intersects(monitor.visibleFrame) {
+                let mirrored = NSRunningApplication(processIdentifier: entry.pid)?.bundleIdentifier == "com.apple.ScreenContinuity"
+                items.append(.init(handle: handle, frame: frame, focused: entry.token == focused, excludesBorder: mirrored))
+            }
         }
         return Workspace(id: id, items: items)
     }

@@ -121,11 +121,20 @@ extension AXManager {
     }
 
     func shouldSuppressFrameChangeRelayout(for windowId: Int, observedFrame: CGRect?) -> Bool {
-        frameLedger.shouldSuppressFrameChangeRelayout(for: windowId, observedFrame: observedFrame)
+        if let observedFrame, matchesLiveScrollFrame(windowId, frame: observedFrame) { return true }
+        return frameLedger.shouldSuppressFrameChangeRelayout(for: windowId, observedFrame: observedFrame)
     }
 
     func frameObservationDisposition(for windowId: Int, observedFrame: CGRect) -> AXFrameObservationDisposition {
-        frameLedger.frameObservationDisposition(for: windowId, observedFrame: observedFrame)
+        if matchesLiveScrollFrame(windowId, frame: observedFrame) { return .matchesOwnFrame }
+        return frameLedger.frameObservationDisposition(for: windowId, observedFrame: observedFrame)
+    }
+
+    private func matchesLiveScrollFrame(_ windowId: Int, frame: CGRect) -> Bool {
+        guard let origin = skyLightLivePosition(for: windowId),
+              let size = frameLedger.trustedVerifiedSize(for: windowId)
+        else { return false }
+        return AXFrameObservationDisposition.matches(frame, CGRect(origin: origin, size: size))
     }
 
     func confirmFrameWrite(for windowId: Int, frame: CGRect) {

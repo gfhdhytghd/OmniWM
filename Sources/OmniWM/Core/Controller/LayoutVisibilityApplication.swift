@@ -354,6 +354,7 @@ extension LayoutVisibilityApplication {
             frameUpdates,
             isAnimationTick: plan.isAnimationTick,
             isInteractiveResize: plan.isInteractiveResize,
+            presentsNiriScrollPositions: plan.presentsNiriScrollPositions,
             controller: controller
         )
         refreshController.applyWorkspaceMonitorRelocationFrameUpdates(

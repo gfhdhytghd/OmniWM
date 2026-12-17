@@ -170,6 +170,14 @@ extension NiriLayoutHandler {
             ),
             diff: diff,
             isAnimationTick: sampledAnimationTime != nil,
+            presentsNiriScrollPositions: sampledAnimationTime != nil
+                && snapshot.isActiveWorkspace && snapshot.monitor.orientation == .horizontal
+                && engine.isHyprVEnabled() && !isInteractiveMove
+                && !diff.frameChanges.contains(where: \.forceApply)
+                && engine.interactiveResize?.workspaceId != snapshot.workspaceId
+                && !engine.isLiveColumnMoveActive(in: snapshot.workspaceId)
+                && !engine.isLiveStackDropPending(in: snapshot.workspaceId)
+                && controller?.workspaceManager.animationDriver.hasMotion(in: snapshot.workspaceId) == true,
             isInteractiveResize: isInteractiveResize,
             isInteractiveMove: isInteractiveMove,
             isActiveWorkspace: snapshot.isActiveWorkspace

@@ -380,7 +380,8 @@ extension NiriLayoutEngine {
         snapToColumn: Bool
     ) -> ClosedRange<Double>? {
         let settings = effectiveSettings(in: context.workspaceId)
-        guard settings.edgeOverscroll == .disabled else { return nil }
+        let limitsLeadingEdge = isHyprVEnabled() && context.orientation == .horizontal
+        guard limitsLeadingEdge || settings.edgeOverscroll == .disabled else { return nil }
         let projection = projectedColumns(in: context.workspaceId)
         guard !projection.isEmpty else { return nil }
 
@@ -389,17 +390,33 @@ extension NiriLayoutEngine {
             projectedState.activeColumnIndex = projectedActiveColumnIndex(
                 state: state, columns: projection, in: context.workspaceId
             )
+            let columns = projection.map(\.column)
+            let geometry = NiriViewportGeometry(
+                gap: context.gaps,
+                viewportSpan: context.primarySpan,
+                orientation: context.orientation,
+                workingArea: context.workingFrame,
+                viewFrame: viewFrame,
+                scale: scale,
+                edgeOverscroll: settings.edgeOverscroll,
+                edgePeeks: edgePeekSpans(in: context.workspaceId)
+            )
+            if limitsLeadingEdge, columns.count > 1 {
+                let total = geometry.stripSpan(count: columns.count, spanAt: { columns[$0].cachedWidth })
+                if let ends = ViewportState.stripEndOffsets(
+                    stripSpan: total, viewSpan: geometry.viewportSpan, gap: geometry.gap
+                ) {
+                    let origin = projectedState.columnX(
+                        at: projectedState.activeColumnIndex, columns: columns, gap: geometry.gap
+                    ) + projectedState.viewOffset
+                    let rightEnd = geometry.overscrollBounds(columns: columns)?.upperBound ?? ends.upperBound
+                    return Double(ends.lowerBound - origin) ... Double(max(ends.lowerBound, rightEnd) - origin)
+                }
+            }
+            guard settings.edgeOverscroll == .disabled else { return nil }
             return projectedState.gestureOffsetBounds(
-                columns: projection.map(\.column),
-                geometry: NiriViewportGeometry(
-                    gap: context.gaps,
-                    viewportSpan: context.primarySpan,
-                    orientation: context.orientation,
-                    workingArea: context.workingFrame,
-                    viewFrame: viewFrame,
-                    scale: scale,
-                    edgePeeks: edgePeekSpans(in: context.workspaceId)
-                ),
+                columns: columns,
+                geometry: geometry,
                 snapToColumn: snapToColumn,
                 centerMode: settings.centerFocusedColumn,
                 alwaysCenterSingleColumn: settings.alwaysCenterSingleColumn
@@ -439,47 +456,56 @@ extension NiriLayoutEngine {
             let singleOriginOffset = singleWindowGestureOrigin(context: context)
             projectedState.rebaseOffset(by: singleOriginOffset)
             let initial = projectedState
+            let columns = projectedColumns.map(\.column)
+            let geometry = NiriViewportGeometry(
+                gap: context.gaps,
+                viewportSpan: viewportSpan,
+                orientation: context.orientation,
+                workingArea: context.workingFrame,
+                viewFrame: viewFrame,
+                scale: scale,
+                edgeOverscroll: effectiveSettings(in: context.workspaceId).edgeOverscroll,
+                edgePeeks: edgePeekSpans(in: context.workspaceId)
+            )
             projectedState.endGesture(
                 currentOffset: currentOffset + Double(singleOriginOffset),
                 projectedOffset: projectedOffset + Double(singleOriginOffset),
-                columns: projectedColumns.map(\.column),
-                geometry: NiriViewportGeometry(
-                    gap: context.gaps,
-                    viewportSpan: viewportSpan,
-                    orientation: context.orientation,
-                    workingArea: context.workingFrame,
-                    viewFrame: viewFrame,
-                    scale: scale,
-                    edgeOverscroll: effectiveSettings(in: context.workspaceId).edgeOverscroll,
-                    edgePeeks: edgePeekSpans(in: context.workspaceId)
-                ),
+                columns: columns,
+                geometry: geometry,
                 motion: context.motion,
                 snapToColumn: snapToColumn,
                 centerMode: centerMode,
                 alwaysCenterSingleColumn: alwaysCenterSingleColumn
             )
 
-            // Preserve the actual finger-up position when the current or landing
-            // tile is already fully on screen. A projected fling must not re-align it.
             if isHyprVEnabled(), snapToColumn, context.orientation == .horizontal,
-               projectedColumns.count > 1, currentOffset.isFinite {
-                let columns = projectedColumns.map(\.column)
+               columns.count > 1, currentOffset.isFinite {
                 let gap = context.gaps
-                let start = initial.columnX(at: initial.activeColumnIndex, columns: columns, gap: gap)
-                let release = start + CGFloat(currentOffset) + singleOriginOffset
-                let end = initial.columnX(at: columns.count - 1, columns: columns, gap: gap)
-                    + columns[columns.count - 1].cachedWidth
-                let view = min(max(-gap, end + gap - viewportSpan), max(-gap, release))
-                for index in [initial.activeColumnIndex, projectedState.activeColumnIndex] where columns.indices.contains(index) {
-                    let x = initial.columnX(at: index, columns: columns, gap: gap)
-                    guard x >= view - 0.5, x + columns[index].cachedWidth <= view + viewportSpan + 0.5 else { continue }
+                let source = initial.activeColumnIndex
+                let sourcePosition = initial.columnX(at: source, columns: columns, gap: gap)
+                let release = sourcePosition + CGFloat(currentOffset) + singleOriginOffset
+                let stripSpan = geometry.stripSpan(count: columns.count, spanAt: { columns[$0].cachedWidth })
+                let sourceIsVisible = columns[source].effectiveSizingMode == .normal
+                    && sourcePosition >= release && sourcePosition + columns[source].cachedWidth <= release + viewportSpan
+                let target = sourceIsVisible ? source : projectedState.activeColumnIndex
+                if columns[target].effectiveSizingMode == .normal {
+                    let position = initial.columnX(at: target, columns: columns, gap: gap)
+                    let landing = geometry.nearestRevealStart(
+                        from: release, position: position, span: columns[target].cachedWidth, stripSpan: stripSpan
+                    )
                     projectedState = initial
-                    projectedState.activeColumnIndex = index
-                    projectedState.jumpOffset(to: view - x)
+                    projectedState.activeColumnIndex = target
+                    projectedState.rebaseOffset(by: sourcePosition - position)
                     projectedState.explicitlyAlignedNodeId = nil
                     projectedState.fullscreenViewportRestore = nil
                     projectedState.activatePrevColumnOnRemoval = nil
-                    break
+                    if context.motion.animationsEnabled, abs(landing - release) >= 1 / max(scale, 1) {
+                        projectedState.springOffset(
+                            to: landing - position, config: context.motion.scaled(.niriHorizontalViewMovement)
+                        )
+                    } else {
+                        projectedState.jumpOffset(to: landing - position)
+                    }
                 }
             }
 
@@ -512,13 +538,12 @@ extension NiriLayoutEngine {
         let originalSpans = projectedColumns.map {
             context.orientation == .horizontal ? $0.column.cachedWidth : $0.column.cachedHeight
         }
+        let singleWindowSpan = singleWindowScrollRect(
+            in: context.workspaceId, workingFrame: context.workingFrame,
+            gaps: LayoutGaps(horizontal: context.gaps, vertical: context.gaps)
+        ).map { context.orientation == .horizontal ? $0.width : $0.height }
         for projectedColumn in projectedColumns {
-            let span = singleWindowScrollRect(
-                in: context.workspaceId, workingFrame: context.workingFrame,
-                gaps: LayoutGaps(horizontal: context.gaps, vertical: context.gaps)
-            )
-            .map { context.orientation == .horizontal ? $0.width : $0.height }
-            ?? projectedPrimarySpan(
+            let span = singleWindowSpan ?? projectedPrimarySpan(
                 for: projectedColumn,
                 workingFrame: context.workingFrame,
                 gap: context.gaps,

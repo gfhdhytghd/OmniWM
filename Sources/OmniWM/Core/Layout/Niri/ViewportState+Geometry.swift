@@ -395,4 +395,5 @@ struct ViewportEdgeRules: Equatable {
     var keepsStripEndsOnScreen = false
     var centersFittingStrip = false
     var peeks: EdgePeekSpans?
+    var revealsOnNearestEdge = false
 }

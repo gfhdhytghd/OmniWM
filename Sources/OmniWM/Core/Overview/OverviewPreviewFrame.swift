@@ -52,3 +52,54 @@ extension OverviewPreviewFrame {
             && CGFloat(surface.height) * contentsRect.height + 1 >= CGFloat(request.pixelHeight)
     }
 }
+
+// Offscreen apps may publish a complete frame containing only their light backing color.
+// Check the interior so transparent corners and a soft shadow cannot mask that frame.
+enum SwipeFrameQuality {
+    static func isBlank(width: Int, height: Int, stride: Int, bytes: UnsafeRawPointer) -> Bool {
+        guard width >= 32, height >= 32, stride >= width * 4 else { return false }
+        let pixels = bytes.assumingMemoryBound(to: UInt8.self)
+        var darkest = 255
+        var brightest = 0
+        var opaque = false
+        for row in 1 ... 30 {
+            let y = row * (height - 1) / 31
+            for column in 1 ... 46 {
+                let x = column * (width - 1) / 47
+                let p = pixels.advanced(by: y * stride + x * 4)
+                if p[3] <= 4 { continue }
+                opaque = true
+                darkest = min(darkest, Int(p[0]), Int(p[1]), Int(p[2]))
+                brightest = max(brightest, Int(p[0]), Int(p[1]), Int(p[2]))
+                if darkest < 235 || brightest - darkest > 10 { return false }
+            }
+        }
+        return !opaque || darkest >= 235
+    }
+
+    static func isBlank(_ image: CGImage) -> Bool {
+        guard image.width >= 160, image.height >= 120,
+              let context = CGContext(data: nil, width: 96, height: 64, bitsPerComponent: 8,
+                  bytesPerRow: 384, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return false }
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 96, height: 64))
+        return isBlank(width: 96, height: 64, stride: 384, bytes: data)
+    }
+}
+
+extension OverviewPreviewFrame {
+    var isBlankSwipeFrame: Bool {
+        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return false }
+        let stride = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let rect = contentsRect.applying(CGAffineTransform(scaleX: pixelSize.width, y: pixelSize.height))
+        let width = Int(rect.width), height = Int(rect.height)
+        guard width >= 160, height >= 120 else { return false }
+        return SwipeFrameQuality.isBlank(width: width, height: height, stride: stride,
+            bytes: base.advanced(by: Int(rect.minY) * stride + Int(rect.minX) * 4))
+    }
+}

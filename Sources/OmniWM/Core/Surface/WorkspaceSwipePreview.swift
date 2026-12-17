@@ -12,7 +12,12 @@ final class WorkspaceSwipePreview {
         let token: WindowToken
         let frame: CGRect
 
-        init(handle: WindowHandle, frame: CGRect) {
+        let focused: Bool
+        let excludesBorder: Bool
+
+        init(handle: WindowHandle, frame: CGRect, focused: Bool = false, excludesBorder: Bool = false) {
+            self.focused = focused
+            self.excludesBorder = excludesBorder
             self.handle = handle
             token = handle.token
             self.frame = frame
@@ -83,6 +88,7 @@ final class WorkspaceSwipePreview {
     let hasCaptureAccess: @MainActor () -> Bool
     private let backdrop: WorkspaceSwipeBackdrop
     private let captureDisplay: @MainActor (Monitor, CGRect) async -> CGImage?
+    private let stationaryWallpaper: @MainActor () -> Bool
     private let allowsMissingFrames: @MainActor () -> Bool
     private var sourceSnapshot: SourceSnapshot?
     private var snapshotKey: WorkspaceSwipeDisplaySnapshot.Key?
@@ -112,11 +118,13 @@ final class WorkspaceSwipePreview {
         backdrop: WorkspaceSwipeBackdrop = WorkspaceSwipeBackdrop(),
         hasCaptureAccess: @escaping @MainActor () -> Bool = { ScreenCapturePermissionMonitor.shared.isGranted },
         allowsMissingFrames: @escaping @MainActor () -> Bool = { HyprVEnabled() },
+        stationaryWallpaper: @escaping @MainActor () -> Bool = { HyprVEnabled() },
         captureDisplay: (@MainActor (Monitor, CGRect) async -> CGImage?)? = nil
     ) {
         self.ownedWindowRegistry = ownedWindowRegistry
         self.hasCaptureAccess = hasCaptureAccess
         self.allowsMissingFrames = allowsMissingFrames
+        self.stationaryWallpaper = stationaryWallpaper
         self.backdrop = backdrop
         self.captureDisplay = captureDisplay ?? { [ownedWindowRegistry] monitor, frame in
             await WorkspaceSwipeDisplaySnapshot.capture(monitor: monitor, frame: frame, registry: ownedWindowRegistry)
@@ -146,7 +154,8 @@ final class WorkspaceSwipePreview {
         sourceWorkspace: WorkspaceDescriptor.ID? = nil
     ) -> Bool {
         guard panel == nil, hasCaptureAccess() else { return false }
-        guard let wallpaper = backdrop.image(for: monitor) else {
+        let wallpaper = backdrop.image(for: monitor)
+        guard wallpaper != nil || stationaryWallpaper() else {
             backdrop.clear()
             return false
         }
@@ -174,9 +183,12 @@ final class WorkspaceSwipePreview {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        root.addSublayer(makeWallpaperLayer(wallpaper, monitorFrame: scene.monitorFrame, frame: frame))
+        root.backgroundColor = NSColor.black.cgColor
+        if let wallpaper {
+            root.addSublayer(makeWallpaperLayer(wallpaper, monitorFrame: scene.monitorFrame, frame: frame))
+        }
         installLayers(scene, root: root, wallpaper: wallpaper, frames: frames, snapshot: snapshot)
-        HyprVFloatingPreview.shared.clear()
+        HyprVFloatingOrder.shared.cancel()
         self.panel = panel
         self.scene = scene
         self.presentation = presentation
@@ -197,9 +209,9 @@ final class WorkspaceSwipePreview {
     }
 
     func replace(source: [Item], destination: [Item], monitor: Monitor, workingFrame: CGRect? = nil) -> Bool {
-        guard isVisible, let root = panel?.contentView?.layer, hasCaptureAccess(),
-              let wallpaper = backdrop.image(for: monitor)
-        else { return false }
+        guard isVisible, let root = panel?.contentView?.layer, hasCaptureAccess() else { return false }
+        let wallpaper = backdrop.image(for: monitor)
+        guard wallpaper != nil || stationaryWallpaper() else { return false }
         let scene = scaled(Scene(
             source: source, destination: destination, monitor: monitor, workingFrame: workingFrame,
             sourceWorkspace: nil
@@ -235,14 +247,14 @@ final class WorkspaceSwipePreview {
     }
 
     private func installLayers(
-        _ scene: Scene, root: CALayer, wallpaper: CGImage,
+        _ scene: Scene, root: CALayer, wallpaper: CGImage?,
         frames: [WindowHandle: OverviewPreviewFrame], snapshot: SourceSnapshot?
     ) {
         let source = snapshot == nil ? scene.source : []
         let ranks = source.count > 1 || scene.destination.count > 1
             ? SkyLight.shared.onScreenWindowRanksFrontToBack() : [:]
         let layout = LayerLayout(
-            frame: scene.key.frame, monitorFrame: scene.monitorFrame, wallpaper: wallpaper,
+            frame: scene.key.frame, monitorFrame: scene.monitorFrame, wallpaper: stationaryWallpaper() ? nil : wallpaper,
             scale: scene.windowScale, ranks: ranks
         )
         let sourceLayer: CALayer
@@ -384,7 +396,7 @@ extension WorkspaceSwipePreview {
     func captureSource(
         monitor: Monitor, workingFrame: CGRect? = nil, sourceWorkspace: WorkspaceDescriptor.ID? = nil
     ) {
-        guard panel == nil else { return }
+        guard panel == nil, !stationaryWallpaper() else { return }
         dropSourceSnapshot()
         guard hasCaptureAccess() else { return }
         let key = WorkspaceSwipeDisplaySnapshot.Key(monitor: monitor, frame: workingFrame, workspace: sourceWorkspace)
@@ -504,6 +516,7 @@ extension WorkspaceSwipePreview {
                 if allowsMissingFrames() { continue }
                 return nil
             }
+            if HyprVEnabled(), frame.isBlankSwipeFrame { continue }
             result[item.handle] = frame
         }
         return result
@@ -511,6 +524,7 @@ extension WorkspaceSwipePreview {
 
     private func updatePreview(_ frame: OverviewPreviewFrame?, for handle: WindowHandle) {
         guard let frame, let presentation, let layers = contents[handle] else { return }
+        if HyprVEnabled(), frame.isBlankSwipeFrame { return }
         for content in layers where content.request.token == handle.token && frame.covers(content.request) {
             guard content.preview !== frame else { continue }
             presentation.retainAdmitted(frame)

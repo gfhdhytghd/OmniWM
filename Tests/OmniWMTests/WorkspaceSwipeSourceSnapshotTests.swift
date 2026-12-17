@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 final class WorkspaceSwipeSourceSnapshotTests: XCTestCase {
+    func testRejectsWhiteBackingButKeepsLightWindowsWithContent() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 2400,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let bounds = CGRect(x: 0, y: 0, width: 600, height: 400)
+        context.clear(bounds)
+        XCTAssertTrue(SwipeFrameQuality.isBlank(try XCTUnwrap(context.makeImage())))
+        context.setFillColor(gray: 0.975, alpha: 1)
+        context.fill(bounds)
+        context.setFillColor(gray: 0.2, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 5))
+        XCTAssertTrue(SwipeFrameQuality.isBlank(try XCTUnwrap(context.makeImage())))
+        context.fill(CGRect(x: 50, y: 180, width: 300, height: 24))
+        XCTAssertFalse(SwipeFrameQuality.isBlank(try XCTUnwrap(context.makeImage())))
+    }
+
     func testSourceSnapshotReadyBeforeBeginCoversSourceWorkspace() async throws {
         let image = try makeSnapshotImage()
         let gate = SnapshotGate()
@@ -225,6 +242,34 @@ final class WorkspaceSwipeSourceSnapshotTests: XCTestCase {
         XCTAssertTrue(preview.replace(source: [], destination: [], monitor: monitor))
         try await gate.deliver(image, finishing: originalCapture)
         XCTAssertNil(preview.presentedSourceSnapshot)
+    }
+
+    func testStationaryWallpaperAllowsWindowSwipeWithoutWallpaperOrDisplaySnapshot() {
+        let cache = OverviewWallpaperCache()
+        cache.desktopImageURL = { _ in nil }
+        cache.captureWallpaper = { _ in nil }
+        let preview = WorkspaceSwipePreview(
+            ownedWindowRegistry: OwnedWindowRegistry(),
+            backdrop: WorkspaceSwipeBackdrop(wallpaperCache: cache),
+            hasCaptureAccess: { true },
+            allowsMissingFrames: { true },
+            stationaryWallpaper: { true },
+            captureDisplay: { _, _ in
+                XCTFail("Stationary wallpaper must not capture the composited display")
+                return nil
+            }
+        )
+        defer { preview.stop() }
+
+        let source = [item(1)]
+        let destination = [item(2)]
+        preview.captureSource(monitor: monitor)
+        XCTAssertNil(preview.sourceSnapshotTask)
+        XCTAssertTrue(preview.begin(source: source, destination: destination, monitor: monitor))
+        preview.update(sourceOffset: CGVector(dx: 0, dy: 10), destinationOffset: CGVector(dx: 0, dy: -10))
+        XCTAssertTrue(preview.isVisible)
+        XCTAssertNil(preview.presentedSourceSnapshot)
+        XCTAssertTrue(preview.replace(source: destination, destination: source, monitor: monitor))
     }
 
     func testSourceSnapshotNeedsCaptureAccess() {

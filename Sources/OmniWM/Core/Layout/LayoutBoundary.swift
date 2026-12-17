@@ -307,6 +307,7 @@ struct WorkspaceLayoutPlan {
     var animationDirectives: [AnimationDirective] = []
     var dwindleAnimationTargetDisposition: DwindleAnimationTargetDisposition?
     var isAnimationTick = false
+    var presentsNiriScrollPositions = false
     var isInteractiveResize = false
     var isInteractiveMove = false
     var isActiveWorkspace = true

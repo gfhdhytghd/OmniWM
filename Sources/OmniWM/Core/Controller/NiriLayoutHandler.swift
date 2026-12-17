@@ -116,40 +116,94 @@ enum StructuralMutationOutcome: Equatable {
         case window(WindowHandle)
     }
 
-    private var pendingLanding: (workspace: WorkspaceDescriptor.ID, token: WindowToken, source: WindowToken?, pointer: Bool)?
+    private struct PendingLanding: Equatable {
+        let workspace: WorkspaceDescriptor.ID
+        let token: WindowToken
+        let source: WindowToken?
+        let origin: ManagedFocusOrigin
+    }
+
+    private var pendingLanding: PendingLanding?
+    private var landingFrameWait: Task<Void, Never>?
+
+    func hasPendingLanding(in workspace: WorkspaceDescriptor.ID) -> Bool {
+        pendingLanding?.workspace == workspace
+    }
 
     func cancelLanding(in workspace: WorkspaceDescriptor.ID? = nil) {
         guard let pendingLanding, workspace == nil || pendingLanding.workspace == workspace else { return }
         self.pendingLanding = nil
+        landingFrameWait?.cancel()
+        landingFrameWait = nil
         HyprVFocusBorder(0)
     }
 
-    private func deferWhileScrolling(_ window: NiriWindow, in ws: WorkspaceDescriptor.ID, pointer: Bool) -> Bool {
-        guard HyprVEnabled(), let controller, controller.motionPolicy.animationsEnabled,
-              let engine = controller.niriEngine, let monitor = controller.workspaceManager.monitor(for: ws),
+    func deferWhileScrolling(
+        _ window: NiriWindow, in ws: WorkspaceDescriptor.ID, origin: ManagedFocusOrigin
+    ) -> Bool {
+        guard !window.isFullscreen, let controller, controller.motionPolicy.animationsEnabled,
+              let engine = controller.niriEngine, engine.isHyprVEnabled(),
+              let monitor = controller.workspaceManager.monitor(for: ws),
               resolvedOrientation(for: ws, monitor: monitor, engine: engine) == .horizontal,
               controller.workspaceManager.animationDriver.hasMotion(in: ws),
-              !controller.workspaceManager.animationDriver.hasUserMotion(in: ws)
+              !controller.workspaceManager.animationDriver.hasGesture(in: ws),
+              origin == .pointerHover || !controller.workspaceManager.animationDriver.hasUserMotion(in: ws)
         else { return false }
         controller.layoutRefreshController.startScrollAnimation(for: ws)
         guard hasScrollAnimation(for: ws) else { return false }
-        pendingLanding = (ws, window.token, controller.workspaceManager.nativeManagedFocusToken, pointer)
+        landingFrameWait?.cancel()
+        landingFrameWait = nil
+        pendingLanding = PendingLanding(
+            workspace: ws, token: window.token, source: controller.workspaceManager.nativeManagedFocusToken,
+            origin: origin
+        )
         HyprVFocusBorder(UInt32(window.token.windowId))
         return true
     }
 
     func finishLanding(in ws: WorkspaceDescriptor.ID) {
         guard let landing = pendingLanding, landing.workspace == ws else { return }
-        defer { cancelLanding(in: ws) }
-        guard let controller, controller.activeWorkspace()?.id == ws,
+        if controller?.axManager.hasOutstandingFrameWrite(for: landing.token) == true {
+            landingFrameWait = Task { @MainActor [weak self] in
+                // AX workers can still be applying the final viewport after the display link stops.
+                for _ in 0 ..< 40 {
+                    do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    guard let self, pendingLanding == landing, let controller else { return }
+                    if !controller.axManager.hasOutstandingFrameWrite(for: landing.token) {
+                        completeLanding(landing)
+                        return
+                    }
+                }
+                self?.completeLanding(landing)
+            }
+        } else {
+            completeLanding(landing)
+        }
+    }
+
+    private func completeLanding(_ landing: PendingLanding) {
+        guard pendingLanding == landing else { return }
+        defer { cancelLanding(in: landing.workspace) }
+        guard let controller, controller.activeWorkspace()?.id == landing.workspace,
               controller.automationRefusal == nil, !controller.isSystemModalFocusActive,
               controller.workspaceManager.nativeManagedFocusToken == landing.source,
               controller.isManagedWindowDisplayable(landing.token),
-              let node = controller.niriEngine?.findNode(for: landing.token, in: ws),
-              controller.workspaceManager.niriViewportState(for: ws).selectedNodeId == node.id else { return }
-        controller.focusWindow(landing.token, origin: landing.pointer ? .focusFollowsMouse : .primaryNavigation,
-                               raisesWindow: false, defersRetryRaise: true, requiresWorkerRaise: true,
-                               queuesCoveredFocus: true)
+              let node = controller.niriEngine?.findNode(for: landing.token, in: landing.workspace),
+              controller.workspaceManager.niriViewportState(for: landing.workspace).selectedNodeId == node.id
+        else { return }
+        if let target = node.renderedFrame,
+           let monitor = controller.workspaceManager.monitor(for: landing.workspace),
+           let native = SkyLight.shared.currentWindowBounds(UInt32(landing.token.windowId)) {
+            let actual = ScreenCoordinateSpace.toAppKit(rect: native)
+            let viewport = controller.niriWorkingFrame(for: monitor)
+            let isAtTarget = abs(actual.minX - target.minX) <= FrameTolerance.frameWrite
+            let isFullyVisible = actual.minX >= viewport.minX && actual.maxX <= viewport.maxX
+            guard isAtTarget || isFullyVisible else { return }
+        }
+        controller.focusWindow(
+            landing.token, origin: landing.origin, raisesWindow: false, defersRetryRaise: true,
+            requiresWorkerRaise: true, queuesCoveredFocus: true
+        )
     }
 
     var scrollAnimationByDisplay: [CGDirectDisplayID: WorkspaceDescriptor.ID] = [:]
@@ -204,14 +258,17 @@ enum StructuralMutationOutcome: Equatable {
         {
             let primaryNavigation = !raisesWindow && defersRetryRaise
             let crossesFullscreen = primaryNavigation && hasFullscreenOverlap(with: selectedWindow, in: workspaceId)
-            if primaryNavigation && !crossesFullscreen && deferWhileScrolling(selectedWindow, in: workspaceId, pointer: false) {
+            let origin: ManagedFocusOrigin = primaryNavigation && !crossesFullscreen
+                ? .primaryNavigation : .keyboardOrProgrammatic
+            if !crossesFullscreen, !selectedWindow.isFullscreen,
+               deferWhileScrolling(selectedWindow, in: workspaceId, origin: origin) {
                 requestLayoutCommandRelayout(in: workspaceId)
                 return
             }
             cancelLanding()
             controller.focusWindow(
                 selectedWindow.token,
-                origin: primaryNavigation && !crossesFullscreen ? .primaryNavigation : .keyboardOrProgrammatic,
+                origin: origin,
                 raisesWindow: raisesWindow,
                 defersRetryRaise: defersRetryRaise,
                 requiresWorkerRaise: crossesFullscreen,
@@ -286,7 +343,7 @@ enum StructuralMutationOutcome: Equatable {
                 engine: engine
             )
         }
-        if shouldStartScrollAnimation && deferWhileScrolling(window, in: workspaceId, pointer: true) { return }
+        if deferWhileScrolling(window, in: workspaceId, origin: .focusFollowsMouse) { return }
         cancelLanding()
         // Keep cross-app focus IPC off the display-link thread during pointer-driven scrolling.
         controller.focusWindow(

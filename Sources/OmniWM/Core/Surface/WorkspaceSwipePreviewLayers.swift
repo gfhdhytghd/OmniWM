@@ -3,6 +3,7 @@
 
 import AppKit
 import IOSurface
+import HyprVInput
 import QuartzCore
 
 extension WorkspaceSwipePreview {
@@ -31,12 +32,40 @@ extension WorkspaceSwipePreview {
             }
         }
 
+        func decoratedLayer(radius: CGFloat, focused: Bool, excludesBorder: Bool) -> CALayer {
+            // Clip only the content. The outer layer must let its shadow extend beyond the window.
+            let outer = CALayer()
+            outer.frame = layer.frame
+            outer.contentsScale = layer.contentsScale
+            let radius = min(radius, outer.bounds.width / 2, outer.bounds.height / 2)
+            outer.cornerRadius = radius
+            outer.shadowPath = CGPath(roundedRect: outer.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            outer.shadowColor = CGColor(gray: 0, alpha: 1)
+            outer.shadowOpacity = focused ? 0.29 : 0.17
+            outer.shadowOffset = CGSize(width: 0, height: -4)
+            outer.shadowRadius = focused ? 12 : 7
+            layer.frame = outer.bounds
+            layer.masksToBounds = true
+            layer.cornerRadius = radius
+            layer.cornerCurve = .continuous
+            if layer.contents == nil { layer.backgroundColor = CGColor(gray: 0.96, alpha: 1) }
+            if !excludesBorder {
+                layer.borderWidth = 2
+                layer.borderColor = focused
+                    ? CGColor(red: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 1)
+                    : CGColor(gray: 89 / 255, alpha: 170 / 255)
+            }
+            outer.addSublayer(layer)
+            return outer
+        }
+
         func update(_ preview: OverviewPreviewFrame, presentation: PreviewCaptureCoordinator.Presentation) {
             if let previous = self.preview {
                 let retirement = RetiredFrames(previous, presentation: presentation)
                 CATransaction.setCompletionBlock { withExtendedLifetime(retirement) {} }
             }
             self.preview = preview
+            layer.backgroundColor = nil
             layer.contents = preview.surface
             layer.contentsRect = preview.contentsRect
         }
@@ -104,7 +133,7 @@ extension WorkspaceSwipePreview {
     struct LayerLayout {
         let frame: CGRect
         let monitorFrame: CGRect
-        let wallpaper: CGImage
+        let wallpaper: CGImage?
         let scale: CGFloat
         let ranks: [UInt32: Int]
     }
@@ -117,20 +146,32 @@ extension WorkspaceSwipePreview {
         let layer = CALayer()
         layer.frame = CGRect(origin: .zero, size: frame.size)
         layer.masksToBounds = true
-        layer.addSublayer(makeWallpaperLayer(layout.wallpaper, monitorFrame: layout.monitorFrame, frame: frame))
+        if let wallpaper = layout.wallpaper {
+            layer.addSublayer(makeWallpaperLayer(wallpaper, monitorFrame: layout.monitorFrame, frame: frame))
+        }
         Self.forEachBackToFrontIndex(in: items, ranks: layout.ranks) { index in
             let item = items[index]
             guard item.handle.token == item.token else { return }
             let preview = frames[item.handle]
             // Keep the layer in stacking order so a late stream frame can fill it.
-            let fallbackImage = preview == nil ? SkyLight.shared.swipeWindowImage(item.token.windowId) : nil
+            var fallbackImage = preview == nil ? SkyLight.shared.swipeWindowImage(item.token.windowId) : nil
+            if HyprVEnabled(), let image = fallbackImage, SwipeFrameQuality.isBlank(image) {
+                fallbackImage = nil
+            }
             let content = Content(
                 preview: preview, fallbackImage: fallbackImage,
                 request: item.captureRequest(backingScale: scale), isSource: source,
                 frame: item.frame.offsetBy(dx: -frame.minX, dy: -frame.minY), scale: scale
             )
             contents[item.handle, default: []].append(content)
-            layer.addSublayer(content.layer)
+            if HyprVEnabled() {
+                let radius = SkyLight.shared.cornerSample(forWindowId: item.token.windowId)?.radii.topLeft ?? 16
+                layer.addSublayer(content.decoratedLayer(
+                    radius: radius, focused: item.focused, excludesBorder: item.excludesBorder
+                ))
+            } else {
+                layer.addSublayer(content.layer)
+            }
         }
         return layer
     }

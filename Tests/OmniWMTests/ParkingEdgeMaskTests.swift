@@ -6,6 +6,41 @@ import AppKit
 import XCTest
 
 final class ParkingEdgeMaskTests: XCTestCase {
+    @MainActor
+    func testWallpaperEdgeOccludesParkedWindowsEvenWhenWallpaperCaptureFails() {
+        let key = ParkingEdgeMaskKey(monitorId: .init(displayId: 91), side: .right)
+        let window = ParkingEdgeMaskWindow(
+            key: key,
+            pointerLocation: { .zero },
+            sleep: { _ in },
+            canInteract: { _ in true },
+            animationsEnabled: { false },
+            wallpaperImage: { _ in nil },
+            onActivate: { _ in false }
+        )
+        defer { window.destroy() }
+        var mask = DesiredParkingEdgeMask(
+            key: key, frame: CGRect(x: 100, y: 100, width: 4, height: 40),
+            wallpaperEdge: true, drawsMask: false
+        )
+        window.apply(mask)
+        XCTAssertTrue(window.isOpaque)
+        XCTAssertEqual(window.backgroundColor, .black)
+        XCTAssertTrue(window.ignoresMouseEvents)
+
+        mask.navigation = .init(
+            workspaceId: UUID(), target: .init(pid: 123, windowId: 456), hoverEnabled: false
+        )
+        window.apply(mask)
+        XCTAssertFalse(window.ignoresMouseEvents)
+        XCTAssertTrue(window.isOpaque)
+
+        mask.wallpaperEdge = false
+        window.apply(mask)
+        XCTAssertFalse(window.isOpaque)
+        XCTAssertEqual(window.backgroundColor, .clear)
+    }
+
     func testDerivesOnePointMasksFromVisibleFrame() throws {
         let visibleFrame = CGRect(x: -1900, y: -40, width: 1840, height: 1010)
         let monitor = makeMonitor(

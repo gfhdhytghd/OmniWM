@@ -220,7 +220,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     return 1
                 }
                 guard wm.automationRefusal == nil, !wm.isSystemModalFocusActive else { return -1 }
-                let targetID = HyprVFloatingPreview.shared.resolveDrag(Int(window))
+                let targetID = Int(window)
                 guard let entry = wm.workspaceManager.entry(forWindowId: targetID),
                       wm.isManagedWindowDisplayable(entry), entry.target.hostedMetadata?.role.parent == nil else { return -1 }
                 guard entry.mode == .tiling else {

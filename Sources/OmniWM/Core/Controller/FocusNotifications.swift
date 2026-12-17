@@ -2,7 +2,6 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import Foundation
-import HyprVInput
 
 enum OmniWMFocusNotificationKey {
     static let oldWorkspaceId = "oldWorkspaceId"
@@ -49,15 +48,8 @@ final class FocusNotificationDispatcher {
     }
 
     @objc private func syncFloatingOrder() {
-        guard HyprVEnabled(), let controller, controller.automationRefusal == nil,
-              !controller.isLockScreenActive,
-              let id = controller.interactionWorkspaceProjection().workspace?.id else { return }
-        let manager = controller.workspaceManager
-        let floats = manager.floatingEntries(in: id)
-            .filter { manager.isFloatingWindowDisplayable($0) }.map { String($0.windowId) }
-        let tiles = manager.tiledEntries(in: id).map { String($0.windowId) }
-        HyprVRestack("order:" + tiles.joined(separator: ",") + ":" + floats.joined(separator: ","))
-        HyprVFloatingPreview.shared.refresh(controller)
+        guard let controller else { return }
+        HyprVFloatingOrder.shared.refresh(controller, retry: true)
     }
 
     @discardableResult

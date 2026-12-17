@@ -23,6 +23,13 @@ final class WorkspaceSwipePreviewTests: XCTestCase {
         let layerContent = try XCTUnwrap(preview.contents[destination.handle]?.first)
         XCTAssertNil(layerContent.preview)
         XCTAssertNil(layerContent.layer.contents)
+        let decorated = layerContent.decoratedLayer(radius: 16, focused: true, excludesBorder: false)
+        XCTAssertEqual(layerContent.layer.backgroundColor, CGColor(gray: 0.96, alpha: 1))
+        XCTAssertTrue(layerContent.layer.masksToBounds)
+        XCTAssertEqual(layerContent.layer.cornerRadius, 16)
+        XCTAssertEqual(layerContent.layer.borderWidth, 2)
+        XCTAssertNotNil(decorated.shadowPath)
+        XCTAssertFalse(decorated.masksToBounds)
 
         preview.startPresentationCaptures()
         try await driver.waitForStarts(1)
@@ -31,6 +38,9 @@ final class WorkspaceSwipePreviewTests: XCTestCase {
         XCTAssertTrue(preview.contents[destination.handle]?.first === layerContent)
         XCTAssertTrue(layerContent.preview === frame)
         XCTAssertNotNil(layerContent.layer.contents)
+        XCTAssertNil(layerContent.layer.backgroundColor)
+        XCTAssertEqual(layerContent.layer.borderWidth, 2)
+        XCTAssertTrue(layerContent.layer.superlayer === decorated)
         XCTAssertEqual(layerContent.layer.contentsRect, frame.contentsRect)
     }
 

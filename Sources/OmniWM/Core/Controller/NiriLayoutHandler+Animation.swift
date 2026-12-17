@@ -94,7 +94,7 @@ extension NiriLayoutHandler {
         }
 
         if !animationsOngoing {
-            finalizeAnimation()
+            finalizeAnimation(in: wsId)
             controller.layoutRefreshController.hideInactiveWorkspaces(
                 activeWorkspaceIds: activeWorkspaceIds(controller: controller)
             )
@@ -240,12 +240,12 @@ extension NiriLayoutHandler {
         )
     }
 
-    private func finalizeAnimation() {
+    private func finalizeAnimation(in workspaceId: WorkspaceDescriptor.ID) {
         guard let controller else { return }
 
         controller.surfaceReconciler.noteRestackOccurred()
 
-        if controller.moveMouseToFocusedWindowEnabled,
+        if !hasPendingLanding(in: workspaceId), controller.moveMouseToFocusedWindowEnabled,
            controller.workspaceManager.pendingFocusedToken == nil,
            let token = controller.workspaceManager.nativeManagedFocusToken,
            !controller.axEventHandler.suppressesMouseWarp(for: token),

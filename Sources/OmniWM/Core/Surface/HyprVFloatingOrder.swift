@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import CoreGraphics
+import Foundation
+import HyprVInput
+
+@MainActor
+final class HyprVFloatingOrder {
+    struct Move: Hashable {
+        let window: UInt32
+        let tile: UInt32
+    }
+
+    static let shared = HyprVFloatingOrder()
+    private var pending: Task<Void, Never>?
+    private var attempted: Set<Move> = []
+
+    func refresh(_ controller: WMController, retry: Bool = false) {
+        guard HyprVEnabled() else { return }
+        if retry { attempted.removeAll() }
+        guard pending == nil else { return }
+        pending = Task { @MainActor [weak controller] in
+            try? await Task.sleep(for: .milliseconds(25))
+            guard !Task.isCancelled else { return }
+            self.pending = nil
+            if let controller { self.update(controller) }
+        }
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+        attempted.removeAll()
+    }
+
+    private func update(_ controller: WMController) {
+        guard controller.automationRefusal == nil, !controller.isLockScreenActive,
+              !controller.isSystemModalFocusActive,
+              !controller.hasStartedServices || !controller.isFrontmostAppLockScreen(),
+              !controller.layoutRefreshController.workspaceSwipe.hasPresentation else { return }
+
+        let manager = controller.workspaceManager
+        let workspaces = manager.visibleWorkspaceIds().compactMap { id -> ([WindowState], [WindowState])? in
+            let tiles = manager.tiledEntries(in: id).filter { controller.isManagedWindowDisplayable($0) }
+            let floats = manager.floatingEntries(in: id).filter { manager.isFloatingWindowDisplayable($0) }
+            return tiles.isEmpty || floats.isEmpty ? nil : (tiles, floats)
+        }
+        guard !workspaces.isEmpty else { return }
+
+        let sky = SkyLight.shared
+        let ranks = sky.onScreenWindowRanksFrontToBack()
+        guard let info = sky.queryWindowInfo(windowIds: Set(ranks.keys)) else { return }
+        let ordered = ranks.keys.sorted { ranks[$0, default: 0] < ranks[$1, default: 0] }.compactMap { info[$0] }
+
+        func matchingIDs(_ entries: [WindowState]) -> Set<UInt32> {
+            Set(entries.compactMap { entry -> UInt32? in
+                guard let id = UInt32(exactly: entry.windowId), info[id]?.pid == entry.pid else { return nil }
+                return id
+            })
+        }
+
+        let moves = workspaces.flatMap { tiles, floats in
+            Self.plan(ordered: ordered, tiles: matchingIDs(tiles), floats: matchingIDs(floats))
+        }
+        // Order notifications from our transaction can arrive even when WindowServer
+        // rejects a move. Retry it on a new focus, activation or pointer event.
+        attempted.formIntersection(moves)
+        let outstanding = moves.filter { !attempted.contains($0) }
+        guard !outstanding.isEmpty else { return }
+        if sky.withTransaction({ transaction in
+            for move in outstanding {
+                sky.transactions.transactionOrderWindow(transaction, move.window, SkyLightWindowOrder.above.rawValue, move.tile)
+            }
+        }) {
+            attempted.formUnion(outstanding)
+        }
+    }
+
+    nonisolated static func plan(
+        ordered: [WindowServerInfo],
+        tiles: Set<UInt32>,
+        floats: Set<UInt32>
+    ) -> [Move] {
+        let parents = Set(ordered.lazy.map(\.parentId).filter { $0 != 0 })
+        var firstTileByLevel: [Int32: UInt32] = [:]
+        var moves: [Move] = []
+        for window in ordered {
+            guard !window.hasModalTag, !window.hasParentWindow else { continue }
+            if tiles.contains(window.id) {
+                if firstTileByLevel[window.level] == nil {
+                    firstTileByLevel[window.level] = window.id
+                }
+            } else if floats.contains(window.id), !parents.contains(window.id),
+                      let tile = firstTileByLevel[window.level] {
+                // Inserting each float directly above the tile preserves their front-to-back order.
+                moves.append(Move(window: window.id, tile: tile))
+            }
+        }
+        return moves
+    }
+}

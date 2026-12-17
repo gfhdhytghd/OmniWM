@@ -49,6 +49,85 @@ final class NiriOverscrollLayoutTests: XCTestCase {
         }
     }
 
+    func testHyprVFocusKeepsVisibleTileAndRevealsClippedTileAtItsNearestEdge() throws {
+        let engine = NiriLayoutEngine(isHyprVEnabled: { true })
+        engine.policies.fitsVisibleContainerCount = false
+        let workspace = WorkspaceDescriptor.ID()
+        for id in 1 ... 3 {
+            _ = engine.addWindow(token: WindowToken(pid: 10, windowId: id), to: workspace, afterSelection: nil)
+        }
+        let columns = engine.columns(in: workspace)
+        for column in columns {
+            column.width = .proportion(0.6)
+            column.cachedWidth = 0
+        }
+        let middle = try XCTUnwrap(columns[1].windowNodes.first)
+        let context = NiriInteractionContext(
+            workspaceId: workspace, motion: .disabled, workingFrame: frame, gaps: 10, orientation: .horizontal
+        )
+        engine.resolvePrimaryContainerSpans(
+            in: workspace, workingFrame: frame, gaps: 10, orientation: .horizontal
+        )
+        let position = columns[0].cachedWidth + context.gaps
+        let span = columns[1].cachedWidth
+        let rightAligned = span + context.gaps - frame.width
+
+        // The visible sample has less than one inner gap to the left of the tile.
+        let cases: [(start: CGFloat, expectedOffset: CGFloat)] = [
+            (position - 4, -4),
+            (position + 24, -context.gaps),
+            (position + rightAligned - 34, rightAligned)
+        ]
+        for (start, expectedOffset) in cases {
+            var state = ViewportState(viewOffset: start, selectedNodeId: middle.id)
+            engine.ensureSelectionVisible(node: middle, context: context, state: &state)
+            XCTAssertEqual(state.activeColumnIndex, 1)
+            XCTAssertEqual(state.viewOffset, expectedOffset, accuracy: 0.001)
+
+            let frames = engine.calculateLayout(
+                state: state, workspaceId: workspace, monitorFrame: frame,
+                gaps: (horizontal: 10, vertical: 10), orientation: .horizontal
+            )
+            let middleFrame = try XCTUnwrap(frames[middle.token])
+            if middleFrame.maxX + context.gaps < frame.maxX {
+                let right = try XCTUnwrap(columns[2].windowNodes.first)
+                let rightFrame = try XCTUnwrap(frames[right.token])
+                XCTAssertEqual(rightFrame.minX - middleFrame.maxX, context.gaps, accuracy: 0.5)
+            }
+        }
+    }
+
+    func testHyprVGestureReleaseClampsLeftEndEvenWithEdgeOverscroll() throws {
+        let engine = NiriLayoutEngine(isHyprVEnabled: { true })
+        engine.policies.fitsVisibleContainerCount = false
+        engine.edgeOverscroll = .enabled(visibleFraction: 0.05)
+        let workspace = WorkspaceDescriptor.ID()
+        for id in 1 ... 3 {
+            _ = engine.addWindow(token: WindowToken(pid: 10, windowId: id), to: workspace, afterSelection: nil)
+        }
+        let columns = engine.columns(in: workspace)
+        for column in columns {
+            column.width = .proportion(0.6)
+            column.cachedWidth = 0
+        }
+        let first = try XCTUnwrap(columns[0].windowNodes.first)
+        var state = ViewportState(selectedNodeId: first.id)
+        let context = NiriInteractionContext(
+            workspaceId: workspace, motion: .enabled, workingFrame: frame, gaps: 10, orientation: .horizontal
+        )
+        let bounds = try XCTUnwrap(engine.projectedGestureOffsetBounds(
+            state: state, context: context, viewFrame: frame, scale: 2, snapToColumn: true
+        ))
+        XCTAssertEqual(bounds.lowerBound, -10, accuracy: 0.001)
+        let selected = engine.endProjectedGesture(
+            state: &state, context: context, currentOffset: -400, projectedOffset: -900
+        )
+        XCTAssertEqual(selected?.token, first.token)
+        XCTAssertEqual(state.activeColumnIndex, 0)
+        XCTAssertEqual(state.viewOffset, -10, accuracy: 0.001)
+        XCTAssertTrue(state.hasPendingOffsetAnimation)
+    }
+
     func testLoneWindowUsesActualFitSizeAndRendersGestureOffsetsOnBothAxes() throws {
         for orientation in [Monitor.Orientation.horizontal, .vertical] {
             for fit in [SingleWindowFit.fullScreen, SingleWindowFit(mode: .custom, width: 400, height: 300)] {

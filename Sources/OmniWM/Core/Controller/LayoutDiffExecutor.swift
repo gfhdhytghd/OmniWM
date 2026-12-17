@@ -106,6 +106,7 @@ final class LayoutDiffExecutor {
             preparation.frameUpdates,
             isAnimationTick: plan.isAnimationTick,
             isInteractiveResize: plan.isInteractiveResize,
+            presentsNiriScrollPositions: plan.presentsNiriScrollPositions,
             controller: controller
         )
         refreshController.applyWorkspaceMonitorRelocationFrameUpdates(
@@ -116,16 +117,50 @@ final class LayoutDiffExecutor {
         )
     }
 
+    private static func presentNiriScrollPositions(
+        _ updates: [AXFrameApplicationTarget], controller: WMController
+    ) -> Bool {
+        let axManager = controller.axManager
+        var positions: [SkyLightPositionTarget] = []
+        positions.reserveCapacity(updates.count)
+        for update in updates {
+            let token = WindowToken(pid: update.pid, windowId: update.windowId)
+            guard update.components == .position,
+                  update.widthPresetGeneration == .none,
+                  !axManager.hasOutstandingFrameWrite(for: token),
+                  controller.workspaceManager.entry(for: token)?.mode == .tiling,
+                  controller.isManagedWindowDisplayable(token)
+            else { return false }
+            let previousOrigin = axManager.skyLightLivePosition(for: update.windowId)
+                ?? axManager.lastAppliedFrame(for: update.windowId)?.origin
+            if previousOrigin != update.frame.origin {
+                positions.append(.init(token: token, frame: update.frame))
+            }
+        }
+        guard !positions.isEmpty else { return true }
+        guard axManager.positionsAllowedToWrite(positions, allowInactive: false).count == positions.count
+        else { return false }
+        guard axManager.applyPositionsViaSkyLight(positions) != .unavailable else { return false }
+
+        // The settled layout submits a verified AX write for each live position.
+        for position in positions {
+            axManager.recordSkyLightMove(windowId: position.token.windowId, origin: position.frame.origin)
+        }
+        return true
+    }
+
     static func applyFrameUpdates(
         _ frameUpdates: [AXFrameApplicationTarget],
         isAnimationTick: Bool,
         isInteractiveResize: Bool = false,
+        presentsNiriScrollPositions: Bool = false,
         controller: WMController
     ) {
         guard !frameUpdates.isEmpty else { return }
+        if presentsNiriScrollPositions, presentNiriScrollPositions(frameUpdates, controller: controller) { return }
         let axManager = controller.axManager
-        if !isAnimationTick {
-            for update in frameUpdates where axManager.skyLightLivePosition(for: update.windowId) != nil {
+        for update in frameUpdates where axManager.skyLightLivePosition(for: update.windowId) != nil {
+            if !isAnimationTick || !axManager.isAwaitingFrameWrite(update.windowId) {
                 axManager.forceApplyNextFrame(for: update.windowId)
             }
         }

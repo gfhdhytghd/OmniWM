@@ -135,6 +135,11 @@ extension MouseEventHandler {
         guard !controller.hasFrontmostOwnedWindow else { return }
         guard controller.workspaceManager.selectedManagedToken != window.token else { return }
         let animatesViewport = controller.workspaceManager.animationDriver.hasMotion(in: workspaceId)
+        if orientation == .horizontal,
+           controller.niriLayoutHandler.deferWhileScrolling(window, in: workspaceId, origin: .pointerHover) {
+            return
+        }
+        controller.niriLayoutHandler.cancelLanding(in: workspaceId)
         controller.focusWindow(
             window.token,
             origin: .pointerHover,

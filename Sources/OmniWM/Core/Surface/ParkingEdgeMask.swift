@@ -82,6 +82,7 @@ final class ParkingEdgeMaskWindow: NSPanel {
     private let animationsEnabled: @MainActor () -> Bool
     private let navigationInterval: @MainActor () -> TimeInterval
     private let onActivate: @MainActor (ParkingEdgeNavigation) -> Bool
+    private let wallpaperImage: @MainActor (CGRect) -> CGImage?
     private var appliedMask: DesiredParkingEdgeMask?
     private var phase = HoverPhase.outside
     private(set) var dwellTask: Task<Void, Never>?
@@ -96,6 +97,10 @@ final class ParkingEdgeMaskWindow: NSPanel {
         navigationInterval: @escaping @MainActor () -> TimeInterval = {
             SettingsExport.Focus.defaults().edgeNavigationInterval
         },
+        wallpaperImage: @escaping @MainActor (CGRect) -> CGImage? = { frame in
+            guard ScreenCapturePermissionMonitor.shared.isGranted else { return nil }
+            return SkyLight.shared.captureWallpaper(in: ScreenCoordinateSpace.toWindowServer(rect: frame))
+        },
         onActivate: @escaping @MainActor (ParkingEdgeNavigation) -> Bool
     ) {
         self.key = key
@@ -105,6 +110,7 @@ final class ParkingEdgeMaskWindow: NSPanel {
         self.animationsEnabled = animationsEnabled
         self.navigationInterval = navigationInterval
         self.onActivate = onActivate
+        self.wallpaperImage = wallpaperImage
         surfaceId = "parking-edge-mask-\(key.monitorId.displayId)-\(key.side.rawValue)"
 
         super.init(
@@ -164,15 +170,14 @@ final class ParkingEdgeMaskWindow: NSPanel {
     func apply(_ mask: DesiredParkingEdgeMask) {
         let previous = appliedMask
         appliedMask = mask
+        ignoresMouseEvents = mask.wallpaperEdge && mask.navigation == nil
         if previous?.wallpaperEdge != mask.wallpaperEdge || previous?.frame != mask.frame {
-            ignoresMouseEvents = mask.wallpaperEdge && mask.navigation == nil
-            let rect = ScreenCoordinateSpace.toWindowServer(rect: mask.frame)
-            contentView?.layer?.contents = mask.wallpaperEdge && ScreenCapturePermissionMonitor.shared.isGranted
-                ? SkyLight.shared.captureWallpaper(in: rect) : nil
+            contentView?.layer?.contents = mask.wallpaperEdge ? wallpaperImage(mask.frame) : nil
         }
-        if previous?.drawsMask != mask.drawsMask {
-            let color: NSColor = mask.drawsMask ? .black : .clear
-            isOpaque = mask.drawsMask
+        let coversEdge = mask.drawsMask || mask.wallpaperEdge
+        if previous.map({ $0.drawsMask || $0.wallpaperEdge }) != coversEdge {
+            let color: NSColor = coversEdge ? .black : .clear
+            isOpaque = coversEdge
             backgroundColor = color
             contentView?.layer?.backgroundColor = color.cgColor
         }

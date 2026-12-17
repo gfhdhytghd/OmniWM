@@ -21,6 +21,12 @@ extension NiriViewportGeometry {
         positionAt: (Int) -> CGFloat,
         spanAt: (Int) -> CGFloat
     ) -> CGFloat {
+        if request.edges.revealsOnNearestEdge, orientation == .horizontal, mode() == .normal {
+            return nearestRevealStart(
+                from: request.viewStart, position: request.position, span: spanAt(request.index),
+                stripSpan: stripSpan(count: request.count, spanAt: spanAt)
+            ) - request.position
+        }
         if request.edges.centersFittingStrip, let start = ViewportState.centredStripOffset(
             stripSpan: stripSpan(count: request.count, spanAt: spanAt), viewSpan: viewportSpan, gap: gap, scale: scale
         ) {
@@ -56,6 +62,24 @@ extension NiriViewportGeometry {
         return areas.offsetShowingEdgePeeks(
             offset, target: target, spans: (0 ..< request.count).map(spanAt), gap: gap
         )
+    }
+
+    func nearestRevealStart(from start: CGFloat, position: CGFloat, span: CGFloat, stripSpan: CGFloat) -> CGFloat {
+        let end = position + span
+        let padding = max(0, min(gap, (viewportSpan - span) / 2))
+        let reveal: CGFloat
+        if span >= viewportSpan {
+            reveal = start.clamped(to: position ... (end - viewportSpan))
+        } else if position < start {
+            reveal = position - padding
+        } else if end > start + viewportSpan {
+            reveal = end + padding - viewportSpan
+        } else {
+            reveal = start
+        }
+        let latest = stripSpan + gap - viewportSpan
+        if latest < -gap, position >= start, end <= start + viewportSpan { return start }
+        return reveal.clamped(to: -gap ... max(-gap, latest))
     }
 
     @inline(__always)

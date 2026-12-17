@@ -351,10 +351,6 @@ void HyprVStart(HyprVDrag handler) {
 }
 
 bool HyprVEnabled(void) { return dragHandler != NULL; }
-void HyprVRestack(const char *request) {
-    if (dragHandler && request)
-        scheduleOrder(@(request));
-}
 
 #import <notify.h>
 void HyprVFocusBorder(uint32_t wid) {
