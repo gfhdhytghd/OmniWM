@@ -27,6 +27,7 @@ final class HyprVFloatingOrder {
     }
 
     func cancel() {
+        HyprVVerifyOrder(nil)
         pending?.cancel()
         pending = nil
         attempted.removeAll()
@@ -66,6 +67,9 @@ final class HyprVFloatingOrder {
         attempted.formIntersection(moves)
         let outstanding = moves.filter { !attempted.contains($0) }
         guard !outstanding.isEmpty else { return }
+        let tiles = Set(outstanding.map(\.tile)).map { String($0) }.joined(separator: ",")
+        let floats = outstanding.map { String($0.window) }.joined(separator: ",")
+        HyprVVerifyOrder("order:" + tiles + ":" + floats)
         if sky.withTransaction({ transaction in
             for move in outstanding {
                 sky.transactions.transactionOrderWindow(transaction, move.window, SkyLightWindowOrder.above.rawValue, move.tile)
