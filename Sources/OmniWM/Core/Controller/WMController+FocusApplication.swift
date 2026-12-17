@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import HyprVInput
 
 extension WMController {
     func shouldRaiseManagedFocus(
@@ -10,7 +11,12 @@ extension WMController {
         entry: borrowing WindowState,
         request: ManagedFocusRequest? = nil
     ) -> Bool {
-        guard origin.allowsSameAppHandoff else { return true }
+        // Preserve the real stacking order before activation. Raising another app's
+        // floating window afterwards is not always permitted by WindowServer.
+        let isTile = entry.mode == .tiling
+        let isNative = entry.target.hostedMetadata == nil
+        let preserveFloats = HyprVEnabled() && isTile && isNative
+        guard origin.allowsSameAppHandoff || preserveFloats else { return true }
         if origin == .focusFollowsMouse, !settings.focus.raiseOnMouseFocus { return false }
         guard entry.mode == .tiling, let windowId = UInt32(exactly: entry.windowId) else { return true }
         var candidates: Set<UInt32> = []
@@ -24,6 +30,7 @@ extension WMController {
             }
         }
         guard !candidates.isEmpty else { return true }
+        if preserveFloats { return false }
         let landingFrame: CGRect?
         if let request, intentLedger.defersRetryRaise(for: request, requiringLandingCoverage: true) {
             landingFrame = settledKeyboardFocusFrame(for: entry)
