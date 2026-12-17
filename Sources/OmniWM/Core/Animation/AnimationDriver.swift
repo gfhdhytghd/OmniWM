@@ -185,6 +185,11 @@ final class AnimationDriver {
         )
     }
 
+    func paceFocusSpring(in workspaceId: WorkspaceDescriptor.ID, at time: TimeInterval) {
+        guard case let .spring(animation) = motions[workspaceId] else { return }
+        animation.paceFocusTick(at: time)
+    }
+
     func tickResult(in workspaceId: WorkspaceDescriptor.ID, at time: TimeInterval) -> TickResult {
         switch motions[workspaceId] {
         case let .gesture(gesture):

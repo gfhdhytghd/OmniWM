@@ -16,8 +16,9 @@ static void raiseWithoutFocus(NSString *request) {
     if (!AXIsProcessTrusted())
         return;
     NSArray *groups = [request componentsSeparatedByString:@":"];
-    if (groups.count != 3)
+    if (groups.count != 4)
         return;
+    NSSet *owners = [NSSet setWithArray:[groups[3] componentsSeparatedByString:@","]];
     NSSet *tiles = [NSSet setWithArray:[groups[1] componentsSeparatedByString:@","]];
     NSSet *floats = [NSSet setWithArray:[groups[2] componentsSeparatedByString:@","]];
     NSArray *list =
@@ -42,7 +43,7 @@ static void raiseWithoutFocus(NSString *request) {
     CGWindowID active = 0;
     if (!focused || [attr((__bridge AXUIElementRef)focused, kAXModalAttribute) boolValue] ||
         _AXUIElementGetWindow((__bridge AXUIElementRef)focused, &active) != kAXErrorSuccess ||
-        (![tiles containsObject:@(active).stringValue] && ![floats containsObject:@(active).stringValue])) return;
+        ![owners containsObject:@(active).stringValue]) return;
     for (id child in attr((__bridge AXUIElementRef)focused, kAXChildrenAttribute))
         if ([attr((__bridge AXUIElementRef)child, kAXRoleAttribute) isEqual:@"AXSheet"]) return;
     for (NSDictionary *entry in behind.reverseObjectEnumerator) {

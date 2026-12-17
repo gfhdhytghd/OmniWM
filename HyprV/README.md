@@ -25,3 +25,11 @@ The default build is optimized. Set `CONFIG=debug` only for debugging. A single 
 The optional [JankyBorders v1.9.0](https://github.com/FelixKratz/JankyBorders/tree/v1.9.0) patch updates the border's own window on the move callback and falls back to a normal refresh if that fails. Apply `patch -p1 < /path/to/HyprV/borders-1.9.0.patch` at that tag and run `make`. Point the user launch agent at the resulting `bin/borders` binary. Keep only one border service active. The patch requires no polling and does not change Homebrew's binary.
 
 Horizontal focus changes use the real windows. With `centerFocusedColumn = "never"`, a clipped target scrolls into view and a fully visible target can stay where it is. A four-finger release keeps the live viewport if the current or landing column is fully visible within the strip limits. Keyboard and pointer navigation signal the pending border to the patched border service, then submit focus after the viewport spring settles. A mouse press cancels pending focus. This path does not capture the screen.
+
+## Motion checks
+
+Run `python3 HyprV/check-gestures.py` on macOS to replay synthetic contacts through the integrated Objective-C classifier and check the four floating resize corners. The harness replaces desktop actions with assertions. The Swift direction and landing tests cover the next stage.
+
+For a live test, get a numeric window ID from `omniwmctl query windows --visible --fields window-id,frame --format table`. Run `swift HyprV/check-scroll.swift WINDOW_ID 5` and move the viewport once in one direction. The probe samples window geometry without recording pixels. It reports a jump if a single step accounts for at least 90% of travel or if fewer than four positions appear. A return to the starting point makes the sample inconclusive.
+
+During a pending horizontal focus change, late display ticks can extend the spring by up to 80 ms total. Direct finger tracking and edge navigation retain their own timing. For floating order, a focused panel can validate a repair to a different covered float on the same workspace. Only covered floats are raise targets. Attached sheets, modal windows and native levels retain macOS ordering.

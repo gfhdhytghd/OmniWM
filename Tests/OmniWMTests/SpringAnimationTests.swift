@@ -5,6 +5,37 @@
 import XCTest
 
 final class SpringAnimationTests: XCTestCase {
+    func testLateFocusTickKeepsValueAndVelocityOnOneClock() {
+        let spring = SpringAnimation(from: 0, to: 700, startTime: 0)
+        let reference = SpringAnimation(from: 0, to: 700, startTime: 0)
+        spring.paceFocusTick(at: 0.016)
+        XCTAssertEqual(spring.startTime, 0)
+        spring.paceFocusTick(at: 0.096)
+        let expected = 0.016 + 1.0 / 48
+        XCTAssertEqual(spring.value(at: 0.096), reference.value(at: expected), accuracy: 0.0001)
+        XCTAssertEqual(spring.velocity(at: 0.096), reference.velocity(at: expected), accuracy: 0.0001)
+        XCTAssertLessThan(spring.value(at: 0.096), reference.value(at: 0.096))
+    }
+
+    func testLateFocusTicksCannotDelayLandingIndefinitely() {
+        let spring = SpringAnimation(from: 700, to: 0, startTime: 0)
+        for tick in 1 ... 20 {
+            spring.paceFocusTick(at: Double(tick) / 16)
+        }
+        XCTAssertLessThanOrEqual(spring.startTime, 0.080001)
+        XCTAssertTrue(spring.isComplete(at: spring.duration + 0.081))
+        XCTAssertEqual(spring.value(at: spring.duration + 0.081), 0)
+    }
+
+    func testFocusTickAfterSuspensionDoesNotReplayExpiredAnimation() {
+        let spring = SpringAnimation(from: 0, to: 700, startTime: 0)
+        spring.paceFocusTick(at: .nan)
+        spring.paceFocusTick(at: -1)
+        spring.paceFocusTick(at: spring.duration + 1)
+        XCTAssertEqual(spring.startTime, 0)
+        XCTAssertTrue(spring.isComplete(at: spring.duration + 1))
+    }
+
     func testZeroDampingSettlesImmediately() {
         let animation = SpringAnimation(
             from: 10,

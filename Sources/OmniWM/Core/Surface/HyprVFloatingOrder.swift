@@ -59,8 +59,9 @@ final class HyprVFloatingOrder {
             })
         }
 
-        let moves = workspaces.flatMap { tiles, floats in
-            Self.plan(ordered: ordered, tiles: matchingIDs(tiles), floats: matchingIDs(floats))
+        let groups = workspaces.map { (matchingIDs($0.0), matchingIDs($0.1)) }
+        let moves = groups.flatMap { tiles, floats in
+            Self.plan(ordered: ordered, tiles: tiles, floats: floats)
         }
         // Order notifications from our transaction can arrive even when WindowServer
         // rejects a move. Retry it on a new focus, activation or pointer event.
@@ -69,7 +70,11 @@ final class HyprVFloatingOrder {
         guard !outstanding.isEmpty else { return }
         let tiles = Set(outstanding.map(\.tile)).map { String($0) }.joined(separator: ",")
         let floats = outstanding.map { String($0.window) }.joined(separator: ",")
-        HyprVVerifyOrder("order:" + tiles + ":" + floats)
+        // A correctly stacked frontmost panel may own focus while another
+        // float is covered. Include it for validation, never as a raise target.
+        let eligible = Self.focusOwners(for: outstanding, groups: groups)
+        let owners = eligible.map { String($0) }.joined(separator: ",")
+        HyprVVerifyOrder("order:" + tiles + ":" + floats + ":" + owners)
         if sky.withTransaction({ transaction in
             for move in outstanding {
                 sky.transactions.transactionOrderWindow(transaction, move.window, SkyLightWindowOrder.above.rawValue, move.tile)
@@ -77,6 +82,19 @@ final class HyprVFloatingOrder {
         }) {
             attempted.formUnion(outstanding)
         }
+    }
+
+    nonisolated static func focusOwners(
+        for moves: [Move], groups: [(Set<UInt32>, Set<UInt32>)]
+    ) -> Set<UInt32> {
+        var owners = Set<UInt32>()
+        for (tiles, floats) in groups where moves.contains(where: {
+            tiles.contains($0.tile) && floats.contains($0.window)
+        }) {
+            owners.formUnion(tiles)
+            owners.formUnion(floats)
+        }
+        return owners
     }
 
     nonisolated static func plan(

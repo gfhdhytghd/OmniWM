@@ -4,6 +4,16 @@ import CoreGraphics
 import XCTest
 
 final class HyprVFloatingOrderTests: XCTestCase {
+    func testFocusedHubCanValidateTheCoveredFloatWithoutBeingRaised() {
+        let ordered = [10, 20, 11, 21].map { window(UInt32($0)) }
+        let moves = HyprVFloatingOrder.plan(ordered: ordered, tiles: [20, 21], floats: [10, 11])
+        XCTAssertEqual(moves, [.init(window: 11, tile: 20)])
+        let owners = HyprVFloatingOrder.focusOwners(
+            for: moves, groups: [([20, 21], [10, 11]), ([30], [31])]
+        )
+        XCTAssertEqual(owners, [10, 11, 20, 21])
+    }
+
     func testRestacksOnlyFloatsBehindTilesEvenWhenAnUnmanagedPanelIsInFront() {
         let ordered = [90, 10, 20, 11, 21, 12].map { window(UInt32($0)) }
 

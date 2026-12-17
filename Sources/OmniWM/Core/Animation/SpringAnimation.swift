@@ -97,7 +97,9 @@ final class SpringAnimation {
     private(set) var from: Double
     private(set) var target: Double
     private let initialVelocity: Double
-    let startTime: TimeInterval
+    private(set) var startTime: TimeInterval
+    private var lastFocusTick: TimeInterval?
+    private var focusDelay: TimeInterval = 0
     let config: SpringConfig
     private let displayRefreshRate: Double
 
@@ -139,6 +141,21 @@ final class SpringAnimation {
                 config: config
             )
             : 0
+    }
+
+    // A late display link should not consume the fast part of a focus spring
+    // in one frame. Keep value, velocity and completion on the same timeline.
+    func paceFocusTick(at time: TimeInterval) {
+        let previous = lastFocusTick ?? startTime
+        guard time.isFinite, time > previous, duration > 0 else { return }
+        lastFocusTick = time
+        let elapsed = time - previous
+        let budget = max(0, 0.08 - focusDelay)
+        guard elapsed < 0.15, budget > 0, !isComplete(at: time) else { return }
+        let step = max(1.25 / displayRefreshRate, 1.0 / 48)
+        let delay = min(budget, max(0, elapsed - step))
+        startTime += delay
+        focusDelay += delay
     }
 
     func value(at time: TimeInterval) -> Double {

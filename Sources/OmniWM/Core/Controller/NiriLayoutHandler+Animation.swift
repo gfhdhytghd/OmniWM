@@ -63,6 +63,9 @@ extension NiriLayoutHandler {
         let animsStart = scrollTrace ? CACurrentMediaTime() : 0
         let windowAxes = engine.advanceWindowAnimations(in: wsId, at: targetTime)
         let columnAnimationsRunning = engine.tickAllColumnAnimations(in: wsId, at: targetTime)
+        if hasPendingLanding(in: wsId), windowAxes.isEmpty, !columnAnimationsRunning {
+            controller.workspaceManager.animationDriver.paceFocusSpring(in: wsId, at: targetTime)
+        }
         let viewportTick = controller.workspaceManager.animationDriver.tickResult(in: wsId, at: targetTime)
         applyExpiredViewportGesture(viewportTick, workspaceId: wsId, controller: controller)
         controller.mouseEventHandler.handleLiveEdgeScrollTick(in: wsId, at: targetTime)
