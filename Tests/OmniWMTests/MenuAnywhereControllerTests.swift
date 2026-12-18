@@ -353,6 +353,40 @@ final class MenuAnywhereControllerTests: XCTestCase {
         XCTAssertEqual(menu.cancellationCount, 1)
     }
 
+    func testStripOpensOnlyRequestedSubmenuAtShiftedAnchor() throws {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.isActive else {
+            throw XCTSkip("Requires a foreground application")
+        }
+        let title = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        title.submenu = rootedMenu()
+        let child = NSMenuItem(title: "Undo", action: nil, keyEquivalent: "z")
+        child.isEnabled = false
+        let anchor = CGPoint(x: 224, y: 923)
+        var presentations = 0
+        let controller = MenuAnywhereController(
+            menuLoader: { pid, content, _, _ in
+                XCTAssertEqual(pid, app.processIdentifier)
+                XCTAssertEqual(content, .application)
+                return .loaded([title])
+            },
+            menuPresenter: { menu, point in
+                presentations += 1
+                XCTAssertEqual(point, anchor)
+                XCTAssertEqual(menu.items.map(\.title), ["Undo"])
+                XCTAssertFalse(menu.items[0].isEnabled)
+                XCTAssertEqual(menu.items[0].keyEquivalent, "z")
+            },
+            usesNativeSubmenus: { _ in false },
+            submenuLoader: { _, _, _, _ in .loaded([child]) }
+        )
+        var tracking: [Bool] = []
+        controller.onMenuTrackingChanged = { tracking.append($0) }
+        XCTAssertFalse(controller.showStripMenu(for: app, title: "File", at: anchor))
+        XCTAssertTrue(controller.showStripMenu(for: app, title: "Edit", at: anchor))
+        XCTAssertEqual(tracking, [true, false])
+        XCTAssertEqual(presentations, 1)
+    }
+
     private func rootedMenu() -> NSMenu {
         let menu = NSMenu(title: "Submenu")
         menu.axRootElement = AXUIElementCreateApplication(91_500)

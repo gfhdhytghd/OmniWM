@@ -8,7 +8,7 @@ struct HyprVMenuTitle: Equatable, Sendable {
     let width: CGFloat
 
     func rect(in area: CGRect) -> CGRect {
-        CGRect(x: left - area.minX, y: 0, width: width, height: area.height)
+        CGRect(x: left - area.minX + 54, y: 0, width: width, height: area.height)
     }
 }
 
@@ -45,12 +45,12 @@ struct HyprVStripLayout {
     func fits(_ titles: [HyprVMenuTitle]) -> Bool {
         !titles.isEmpty && titles.allSatisfy {
             let box = $0.rect(in: area)
-            return box.width > 0 && box.minX >= -6 && box.maxX + 4 <= dots.minX
+            return box.width > 0 && box.minX >= dots.maxX + 2 && box.maxX <= area.width
         }
     }
     var dots: CGRect {
         let height = min(21, area.height - 5)
-        return CGRect(x: expanded ? area.width - 49 : 14 + CGFloat(count) * step, y: (area.height - height) / 2,
+        return CGRect(x: expanded ? 6 : 14 + CGFloat(count) * step, y: (area.height - height) / 2,
                       width: 42, height: height)
     }
     func cell(_ index: Int) -> CGRect {
@@ -74,7 +74,7 @@ private final class StripView: NSView {
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(fade, forKey: "content")
         let slide = CABasicAnimation(keyPath: "transform.translation.x")
-        slide.fromValue = toMenu ? 10 : -10
+        slide.fromValue = toMenu ? 26 : -26
         slide.toValue = 0
         slide.duration = 0.21
         slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
@@ -83,6 +83,7 @@ private final class StripView: NSView {
     var active = ""
     var occupied: Set<String> = []
     var onToggle: (() -> Void)?
+    var onMenu: ((String, CGPoint) -> Void)?
     var onSelect: ((String) -> Void)?
     private var hover: Int? {
         didSet { if oldValue != hover { needsDisplay = true } }
@@ -98,7 +99,10 @@ private final class StripView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { hover = nil }
+    override func mouseExited(with event: NSEvent) {
+        hover = nil
+        highlightedTitle = nil
+    }
     override func mouseMoved(with event: NSEvent) {
         guard let info = layoutInfo else { return }
         let point = convert(event.locationInWindow, from: nil)
@@ -106,15 +110,23 @@ private final class StripView: NSView {
             hover = nil
             onToggle?()
         } else {
-            hover = info.expanded ? nil : items.indices.first { info.cell($0).contains(point) }
+            if info.expanded {
+                highlightedTitle = titles.firstIndex { $0.rect(in: info.area).contains(point) }
+            } else {
+                hover = items.indices.first { info.cell($0).contains(point) }
+            }
         }
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let info = layoutInfo else { return }
         let point = convert(event.locationInWindow, from: nil)
-        if info.expanded || info.dots.insetBy(dx: -3, dy: -6).contains(point) {
+        if info.dots.insetBy(dx: -3, dy: -6).contains(point) {
             onToggle?()
+        } else if info.expanded {
+            guard let title = titles.first(where: { $0.rect(in: info.area).contains(point) }) else { return }
+            let x = info.area.minX + title.rect(in: info.area).minX
+            onMenu?(title.name, CGPoint(x: x, y: info.area.minY))
         } else if let index = items.indices.first(where: { info.cell($0).contains(point) }) {
             onSelect?(items[index])
         }
@@ -181,7 +193,7 @@ final class HyprVMenuStrip {
     private let background = NSVisualEffectView()
     private let strip = StripView()
     private var timer: Timer?
-    private var menuMotion: Any?
+    private var presentingMenu = false
     private var expanded = false
     private var lastInside: TimeInterval = 0
     private var menuPID: pid_t?
@@ -204,13 +216,7 @@ final class HyprVMenuStrip {
         background.state = .active
         background.blendingMode = .behindWindow
         root.addSubview(background)
-        background.wantsLayer = true
-        let tint = NSView()
-        tint.wantsLayer = true
-        tint.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.17, alpha: 0.36).cgColor
-        tint.autoresizingMask = [.width, .height]
-        tint.frame = root.bounds
-        root.addSubview(tint)
+        background.appearance = NSAppearance(named: .darkAqua)
         strip.wantsLayer = true
         root.addSubview(strip)
         strip.onToggle = { [weak self] in
@@ -218,6 +224,18 @@ final class HyprVMenuStrip {
             expanded.toggle()
             lastInside = ProcessInfo.processInfo.systemUptime
             refresh()
+        }
+        strip.onMenu = { [weak self] name, anchor in
+            guard let self, !presentingMenu, let app = NSWorkspace.shared.frontmostApplication,
+                  app.processIdentifier == menuPID else { return }
+            presentingMenu = true
+            let shown = MenuAnywhereController.shared.showStripMenu(for: app, title: name, at: anchor)
+            presentingMenu = false
+            lastInside = ProcessInfo.processInfo.systemUptime
+            if !shown {
+                titles = nil
+                panel.orderOut(nil)
+            }
         }
         strip.onSelect = { [weak controller] name in
             guard let controller, let id = controller.workspaceManager.workspaceId(named: name) else { return }
@@ -234,38 +252,20 @@ final class HyprVMenuStrip {
     }
 
     func stop() {
-        stopMenuTracking()
         timer?.invalidate()
         timer = nil
         measurement?.cancel()
         panel.orderOut(nil)
     }
 
-    private func stopMenuTracking() {
-        if let menuMotion { NSEvent.removeMonitor(menuMotion) }
-        menuMotion = nil
-    }
-
-    private func trackMenuPointer() {
-        guard menuMotion == nil else { return }
-        menuMotion = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.expanded, let layout = self.strip.layoutInfo, layout.expanded else { return }
-                let point = self.panel.convertPoint(fromScreen: NSEvent.mouseLocation)
-                self.strip.highlightedTitle = self.strip.titles.firstIndex { $0.rect(in: layout.area).contains(point) }
-                if layout.dots.insetBy(dx: -3, dy: -5).contains(point) { self.refresh() }
-            }
-        }
-    }
-
     private func refresh() {
+        guard !presentingMenu else { return }
         guard let controller, controller.isEnabled, !controller.isLockScreenActive, !controller.isOverviewOpen(),
               let screen = NSScreen.screens.first, let display = screen.displayId,
               let area = HyprVStripLayout.area(screen: screen.frame, visible: screen.visibleFrame,
                                               left: screen.auxiliaryTopLeftArea)
         else {
             expanded = false
-            stopMenuTracking()
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
@@ -299,7 +299,6 @@ final class HyprVMenuStrip {
             }
         }
         if !expanded {
-            stopMenuTracking()
             menuPID = nil
             titles = nil
             measurement?.cancel()
@@ -319,10 +318,6 @@ final class HyprVMenuStrip {
         }
         let labels = workspaces.map(\.name)
         let occupied = Set(workspaces.filter { manager.windowCount(in: $0.id) > 0 }.map(\.name))
-        // Draw the labels over their real system hit regions. The app handles
-        // clicks, press-drag, menu traversal and dynamic submenus directly.
-        if expanded { trackMenuPointer() }
-        panel.ignoresMouseEvents = expanded
         if panel.frame != info.frame || strip.titles != (titles ?? []) || strip.layoutInfo?.expanded != expanded ||
             strip.items != labels || strip.active != active.name || strip.occupied != occupied {
             if panel.isVisible, strip.layoutInfo?.expanded != expanded {

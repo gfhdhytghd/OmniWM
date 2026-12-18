@@ -117,6 +117,33 @@ final class MenuAnywhereController: NSObject, NSMenuDelegate {
         }
     }
 
+    // Resolve on click so enabled states, checks and actions are fresh.
+    func showStripMenu(for app: NSRunningApplication, title: String, at anchor: CGPoint) -> Bool {
+        guard activeMenu == nil, !app.isTerminated, app.isActive else { return false }
+        cancelNativeSubmenu()
+        guard case let .loaded(items) = menuLoader(
+            app.processIdentifier, .application, self, #selector(menuAction(_:))
+        ), let item = items.first(where: { $0.title == title && $0.isEnabled }),
+            let submenu = item.submenu, let root = submenu.axRootElement else { return false }
+        if usesNativeSubmenus(app), let value = item.representedObject,
+           let element = AXUIElement.from(value as CFTypeRef) {
+            nativeSubmenuTask = openNativeSubmenu(app, element)
+            return nativeSubmenuTask != nil
+        }
+        guard case let .loaded(children) = submenuLoader(root, self, #selector(menuAction(_:)), false),
+              !children.isEmpty, app.isActive else { return false }
+        let menu = makeMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        children.forEach(menu.addItem)
+        currentApp = app
+        activeMenu = menu
+        onMenuTrackingChanged?(true)
+        defer { cleanupActiveMenu() }
+        menuPresenter(menu, anchor)
+        return true
+    }
+
     func cancelTracking() {
         selectedNativeSubmenu = nil
         cancelNativeSubmenu()
