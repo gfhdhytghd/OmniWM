@@ -34,6 +34,8 @@ extension MouseEventHandler {
         modifiersRawValue: UInt64,
         windowIdUnderPointer: Int?
     ) {
+        state.hoverSettleTask?.cancel()
+        state.hoverSettleTask = nil
         state.deferredHoverWorkspace = nil
         guard let controller else { return }
         guard controller.isEnabled else {
@@ -69,6 +71,18 @@ extension MouseEventHandler {
                 }
             } else {
                 handleFocusFollowsMouse(at: location, windowIdUnderPointer: windowIdUnderPointer)
+                if controller.niriEngine?.isHyprVEnabled() == true,
+                   let ws = workspaceIdForPointer(at: location),
+                   !controller.niriLayoutHandler.hasScrollAnimation(for: ws) {
+                    // Keep the leading event immediate. A fast crossing may end with
+                    // a stale routed window and no further mouseMoved to correct it.
+                    let action = controller.userActionCount
+                    state.hoverSettleTask = Task { @MainActor [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(48)) } catch { return }
+                        guard !Task.isCancelled else { return }
+                        self?.recheckStoppedPointer(in: ws, after: action)
+                    }
+                }
             }
         }
 
@@ -79,19 +93,35 @@ extension MouseEventHandler {
     func resumeHoverAfterScroll(in workspaceId: WorkspaceDescriptor.ID) {
         guard state.deferredHoverWorkspace == workspaceId else { return }
         state.deferredHoverWorkspace = nil
-        guard let controller,
-              let sample = state.latestFocusFollowsMouseSample,
+        recheckHover(in: workspaceId, afterScroll: true)
+    }
+
+    func recheckStoppedPointer(in workspaceId: WorkspaceDescriptor.ID, after action: UInt64) {
+        guard let controller, controller.userActionCount == action,
+              !controller.niriLayoutHandler.hasScrollAnimation(for: workspaceId),
+              !controller.niriLayoutHandler.hasPendingLanding(in: workspaceId)
+        else { return }
+        recheckHover(in: workspaceId, afterScroll: false)
+    }
+
+    private func recheckHover(in workspaceId: WorkspaceDescriptor.ID, afterScroll: Bool) {
+        guard let controller, let sample = state.latestFocusFollowsMouseSample,
               !isInputSuppressed, controller.isEnabled, controller.focusFollowsMouseEnabled,
               !controller.isOverviewOpen(), !state.isMoving, !state.isResizing, !isTrackpadSwipeSessionActive,
+              pressedMouseButtonsProvider() == 0,
               !controller.settings.focus.lockModifier.isHeld(inRawFlags: sample.modifiersRawValue),
-              workspaceIdForPointer(at: sample.location) == workspaceId,
-              let windowId = topmostWindowIdProvider(sample.location),
-              !shouldBlockOwnWindowHover(at: sample.location, windowIdUnderPointer: windowId)
+              !controller.settings.focus.lockModifier.isHeld(inRawFlags: CGEventSource.flagsState(.combinedSessionState).rawValue)
+        else { return }
+        let point = controller.currentMouseLocation()
+        guard workspaceIdForPointer(at: point) == workspaceId,
+              let windowId = topmostWindowIdProvider(point),
+              !shouldBlockOwnWindowHover(at: point, windowIdUnderPointer: windowId)
         else { return }
         state.latestFocusFollowsMouseSample = .init(
-            location: sample.location, modifiersRawValue: sample.modifiersRawValue, windowIdUnderPointer: windowId
+            location: point, modifiersRawValue: sample.modifiersRawValue, windowIdUnderPointer: windowId
         )
-        handleFocusFollowsMouse(at: sample.location, windowIdUnderPointer: windowId)
+        guard controller.intentLedger.activeManagedRequest?.token.windowId != windowId else { return }
+        handleFocusFollowsMouse(at: point, windowIdUnderPointer: windowId, afterScroll: afterScroll)
     }
 
     func workspaceIdForPointer(at location: CGPoint) -> WorkspaceDescriptor.ID? {
@@ -140,7 +170,7 @@ extension MouseEventHandler {
         controller?.ownedWindowRegistry.contains(point: location, excluding: SurfaceKind.gestureTransparent) == true
     }
 
-    private func handleFocusFollowsMouse(at location: CGPoint, windowIdUnderPointer: Int?) {
+    private func handleFocusFollowsMouse(at location: CGPoint, windowIdUnderPointer: Int?, afterScroll: Bool = false) {
         guard let controller else { return }
         guard !externalFocusBlocksFocusFollowsMouse,
               !hasPendingNativeFullscreenTransition(at: location),
@@ -165,7 +195,15 @@ extension MouseEventHandler {
         ) else { return }
         let token = focusFollowsMouseToken(for: target)
 
-        guard token != controller.workspaceManager.nativeManagedFocusToken,
+        // Native focus is intentionally delayed. Moving back to the source
+        // during the reveal can therefore require scrolling without a focus change.
+        let returningToSource: Bool
+        if afterScroll, case let .niri(ws, _) = target {
+            returningToSource = controller.niriLayoutHandler.hasPendingLanding(in: ws)
+        } else {
+            returningToSource = false
+        }
+        guard returningToSource || token != controller.workspaceManager.nativeManagedFocusToken,
               !controller.niriLayoutHandler.hasPendingHoverLanding(for: token)
         else { return }
         controller.focusPolicyEngine.performIfFocusFollowsMouseAllowed {

@@ -538,6 +538,91 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
 }
 
 extension FullyVisibleHoverFocusTests {
+    func testStoppedPointerCorrectsStaleRoutedWindowWithoutAnotherMove() async throws {
+        var pending: Fixture?
+        try withFixture(hyprVEnabled: true) { fixture in
+            let controller = fixture.controller
+            let mouse = controller.mouseEventHandler
+            let source = try XCTUnwrap(controller.workspaceManager.nativeManagedFocusToken)
+            let point = CGPoint(x: 800, y: 300)
+            controller.settings.focus.followsMouseOnlyFullyVisible = false
+            controller.currentMouseLocation = { point }
+            mouse.pressedMouseButtonsProvider = { 0 }
+            mouse.topmostWindowIdProvider = { hit in
+                XCTAssertEqual(hit, point)
+                return fixture.target.token.windowId
+            }
+            mouse.dispatchMouseMoved(at: point, windowIdUnderPointer: source.windowId)
+            let first = try XCTUnwrap(mouse.state.hoverSettleTask)
+            mouse.dispatchMouseMoved(at: point, windowIdUnderPointer: source.windowId)
+            XCTAssertTrue(first.isCancelled)
+            XCTAssertTrue(fixture.recorder.tokens.isEmpty)
+            pending = fixture
+        }
+        let fixture = try XCTUnwrap(pending)
+        let mouse = fixture.controller.mouseEventHandler
+        let task = try XCTUnwrap(mouse.state.hoverSettleTask)
+        await task.value
+        XCTAssertEqual(fixture.recorder.tokens, [fixture.target.token])
+        XCTAssertEqual(mouse.latestFocusFollowsMouseToken(), fixture.target.token)
+    }
+
+    func testStoppedPointerDoesNotOverrideLaterActionsOrHeldButton() throws {
+        try withFixture(hyprVEnabled: true) { fixture in
+            let controller = fixture.controller
+            let mouse = controller.mouseEventHandler
+            let source = try XCTUnwrap(controller.workspaceManager.nativeManagedFocusToken)
+            let point = CGPoint(x: 800, y: 300)
+            controller.currentMouseLocation = { point }
+            mouse.topmostWindowIdProvider = { _ in XCTFail("Unexpected hit test"); return nil }
+            mouse.dispatchMouseMoved(at: point, windowIdUnderPointer: source.windowId)
+            defer { mouse.state.hoverSettleTask?.cancel() }
+            let action = controller.userActionCount
+            controller.noteUserAction()
+            mouse.recheckStoppedPointer(in: fixture.workspaceId, after: action)
+            mouse.pressedMouseButtonsProvider = { 1 }
+            mouse.recheckStoppedPointer(in: fixture.workspaceId, after: controller.userActionCount)
+            mouse.pressedMouseButtonsProvider = { 0 }
+            mouse.handleInputSuppressionBegan()
+            mouse.recheckStoppedPointer(in: fixture.workspaceId, after: controller.userActionCount)
+            XCTAssertTrue(fixture.recorder.tokens.isEmpty)
+        }
+    }
+
+    func testReturningToSourceDuringHoverScrollRestoresSelection() throws {
+        try withFixture(hyprVEnabled: true) { fixture in
+            let controller = fixture.controller
+            let ws = fixture.workspaceId
+            let mouse = controller.mouseEventHandler
+            let source = try XCTUnwrap(controller.workspaceManager.nativeManagedFocusToken)
+            let handler = controller.niriLayoutHandler
+            controller.settings.focus.followsMouseOnlyFullyVisible = false
+            controller.motionPolicy.animationsEnabled = true
+            controller.layoutRefreshController.displayLinkActivationForTests = { _ in true }
+            let engine = try XCTUnwrap(controller.niriEngine)
+            for column in engine.columns(in: ws) {
+                column.width = .fixed(750)
+                column.cachedWidth = 750
+            }
+            defer { handler.cancelLanding() }
+            handler.activatePointerHoveredWindow(fixture.target, in: ws)
+            XCTAssertTrue(handler.hasPendingHoverLanding(for: fixture.target.token))
+            let point = CGPoint(x: 50, y: 300)
+            controller.currentMouseLocation = { point }
+            mouse.pressedMouseButtonsProvider = { 0 }
+            mouse.topmostWindowIdProvider = { _ in source.windowId }
+            mouse.state.latestFocusFollowsMouseSample = .init(
+                location: point, modifiersRawValue: 0, windowIdUnderPointer: fixture.target.token.windowId
+            )
+            mouse.state.deferredHoverWorkspace = ws
+            handler.scrollAnimationByDisplay.removeAll()
+            mouse.resumeHoverAfterScroll(in: ws)
+            XCTAssertEqual(controller.workspaceManager.niriViewportState(for: ws).selectedNodeId,
+                           engine.findNode(for: source, in: ws)?.id)
+            XCTAssertFalse(handler.hasPendingHoverLanding(for: fixture.target.token))
+        }
+    }
+
     func testHyprVHoverAndKeyboardRevealFollowTheSameTrajectory() throws {
         let keyboard = try revealSamples(hover: false)
         let hover = try revealSamples(hover: true)
