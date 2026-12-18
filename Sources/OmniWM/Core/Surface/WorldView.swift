@@ -182,27 +182,19 @@ struct WorldView {
         var kept = 0
         for index in masks.indices {
             let key = masks[index].key
-            let manager = controller.workspaceManager
-            let leftCoverWidth: CGFloat? = if useHyprVWallpaper, key.side == .left,
-                                               controller.isEnabled, !controller.isOverviewOpen(),
-                                               let monitor = monitors.first(where: { $0.id == key.monitorId })
+            let width: CGFloat = if useHyprVWallpaper, key.side == .left || key.side == .right,
+                                    controller.isEnabled, !controller.isOverviewOpen(),
+                                    let monitor = monitors.first(where: { $0.id == key.monitorId })
             {
-                leftParkingOverlap(on: monitor)
+                parkingOverlap(on: monitor, side: key.side)
             } else {
-                nil
+                0
             }
-            let coverRight = useHyprVWallpaper && controller.isEnabled && !controller.isOverviewOpen() && key.side == .right &&
-                manager.workspaces(on: key.monitorId).contains { workspace in
-                    workspace.id != manager.activeWorkspaceOrFirst(on: key.monitorId)?.id &&
-                        !manager.entries(in: workspace.id).isEmpty
-                }
-            let coversLeft = leftCoverWidth.map { $0 >= masks[index].frame.width } ?? false
-            guard masks[index].navigation != nil || coversLeft || coverRight else { continue }
-            if coversLeft || coverRight {
-                let frame = masks[index].frame
-                let width = leftCoverWidth ?? 96
+            let frame = masks[index].frame
+            guard masks[index].navigation != nil || width >= frame.width else { continue }
+            if width >= frame.width {
                 masks[index].frame = CGRect(
-                    x: coverRight ? frame.maxX - width : frame.minX, y: frame.minY,
+                    x: key.side == .right ? frame.maxX - width : frame.minX, y: frame.minY,
                     width: width, height: frame.height
                 )
                 masks[index].wallpaperEdge = true
@@ -218,23 +210,33 @@ struct WorldView {
 
     // A gap is not evidence of a parked window. Painting it hides the
     // native shadow even when the nearest window is wholly on screen.
-    private func leftParkingOverlap(on monitor: Monitor) -> CGFloat {
+    private func parkingOverlap(on monitor: Monitor, side: ParkingEdgeMaskKey.Side) -> CGFloat {
         let manager = controller.workspaceManager
         var width: CGFloat = 0
         for workspace in manager.workspaces(on: monitor.id) {
             for entry in manager.entries(in: workspace.id) where entry.hiddenState != nil {
                 guard let parked = controller.axManager.parkTargetFrame(for: entry.windowId),
                       !manager.isWindowSuppressedByMacOS(entry.token) else { continue }
-                width = max(width, Self.leftParkingOverlap(parked, in: monitor.visibleFrame))
+                width = max(width, Self.parkingOverlap(parked, in: monitor.visibleFrame, side: side))
             }
         }
-        return min(width, controller.settings.gaps.resolved(for: monitor).outerGapLeft)
+        let gaps = controller.settings.gaps.resolved(for: monitor)
+        return min(width, side == .left ? gaps.outerGapLeft : gaps.outerGapRight)
     }
 
-    nonisolated static func leftParkingOverlap(_ parked: CGRect, in bounds: CGRect) -> CGFloat {
-        guard parked.minX < bounds.minX, parked.intersects(bounds),
-              parked.midX < bounds.minX else { return 0 }
-        return min(5, ceil(parked.maxX - bounds.minX))
+    nonisolated static func parkingOverlap(
+        _ parked: CGRect, in bounds: CGRect, side: ParkingEdgeMaskKey.Side
+    ) -> CGFloat {
+        // Even on an empty workspace the cover may only hide the parked sliver.
+        guard parked.intersects(bounds) else { return 0 }
+        switch side {
+        case .left where parked.midX < bounds.minX:
+            return min(5, ceil(parked.maxX - bounds.minX))
+        case .right where parked.midX > bounds.maxX:
+            return min(5, ceil(bounds.maxX - parked.minX))
+        default:
+            return 0
+        }
     }
 
     // A wallpaper panel sits above both the app and its external border.

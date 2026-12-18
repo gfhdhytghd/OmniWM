@@ -9,8 +9,8 @@ final class ParkingEdgeMaskTests: XCTestCase {
     func testLeftCoverRequiresActualParkedOverlap() {
         let display = CGRect(x: -1470, y: 33, width: 1470, height: 923)
         func overlap(_ x: CGFloat, _ y: CGFloat = 38) -> CGFloat {
-            WorldView.leftParkingOverlap(
-                CGRect(x: display.minX + x, y: y, width: 1000, height: 903), in: display
+            WorldView.parkingOverlap(
+                CGRect(x: display.minX + x, y: y, width: 1000, height: 903), in: display, side: .left
             )
         }
         XCTAssertEqual(overlap(10), 0) // Native shadow in the margin
@@ -20,6 +20,21 @@ final class ParkingEdgeMaskTests: XCTestCase {
         XCTAssertEqual(overlap(-998.5), 2)
         XCTAssertEqual(overlap(-999, 1000), 0) // Another monitor
         XCTAssertEqual(overlap(-50), 0) // Mostly visible
+    }
+
+    func testEmptyDesktopRightCoverOnlyMasksParkedPixels() {
+        let display = CGRect(x: 1470, y: 33, width: 1470, height: 923)
+        func overlap(_ offset: CGFloat, y: CGFloat = 38) -> CGFloat {
+            WorldView.parkingOverlap(
+                CGRect(x: display.maxX - offset, y: y, width: 1450, height: 903), in: display, side: .right
+            )
+        }
+        XCTAssertEqual(overlap(0), 0)
+        XCTAssertEqual(overlap(1), 1)
+        XCTAssertEqual(overlap(1.5), 2)
+        XCTAssertEqual(overlap(40), 5)
+        XCTAssertEqual(overlap(1, y: 1000), 0)
+        XCTAssertEqual(overlap(1460), 0)
     }
 
     func testWallpaperEdgesYieldToClippedWindowsAndKeepNavigation() {
