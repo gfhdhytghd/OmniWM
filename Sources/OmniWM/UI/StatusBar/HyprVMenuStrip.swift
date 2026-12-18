@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import AppKit
+import QuartzCore
+
+struct HyprVMenuTitle: Equatable, Sendable {
+    let name: String
+    let left: CGFloat
+    let width: CGFloat
+
+    func rect(in area: CGRect) -> CGRect {
+        CGRect(x: left - area.minX, y: 0, width: width, height: area.height)
+    }
+}
 
 struct HyprVStripLayout {
     let area: CGRect
@@ -30,12 +41,16 @@ struct HyprVStripLayout {
         if label.last == "1" { return 0.5 }
         return 0
     }
-    var frame: CGRect {
-        expanded ? CGRect(x: area.maxX - 54, y: area.minY, width: 54, height: area.height) : area
+    var frame: CGRect { area }
+    func fits(_ titles: [HyprVMenuTitle]) -> Bool {
+        !titles.isEmpty && titles.allSatisfy {
+            let box = $0.rect(in: area)
+            return box.width > 0 && box.minX >= -6 && box.maxX + 4 <= dots.minX
+        }
     }
     var dots: CGRect {
         let height = min(21, area.height - 5)
-        return CGRect(x: expanded ? 5 : 14 + CGFloat(count) * step, y: (area.height - height) / 2,
+        return CGRect(x: expanded ? area.width - 49 : 14 + CGFloat(count) * step, y: (area.height - height) / 2,
                       width: 42, height: height)
     }
     func cell(_ index: Int) -> CGRect {
@@ -46,6 +61,25 @@ struct HyprVStripLayout {
 private final class StripView: NSView {
     var layoutInfo: HyprVStripLayout?
     var items: [String] = []
+    var titles: [HyprVMenuTitle] = []
+    var highlightedTitle: Int? {
+        didSet { if oldValue != highlightedTitle { needsDisplay = true } }
+    }
+
+    func transition(toMenu: Bool) {
+        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.16
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "content")
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = toMenu ? 10 : -10
+        slide.toValue = 0
+        slide.duration = 0.21
+        slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+        layer.add(slide, forKey: "slide")
+    }
     var active = ""
     var occupied: Set<String> = []
     var onToggle: (() -> Void)?
@@ -88,9 +122,24 @@ private final class StripView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let info = layoutInfo else { return }
-        if !info.expanded {
-            NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.17, alpha: 0.36).setFill()
-            bounds.fill()
+        if info.expanded {
+            for (index, title) in titles.enumerated() {
+                let cell = title.rect(in: info.area)
+                if highlightedTitle == index {
+                    NSColor.white.withAlphaComponent(0.16).setFill()
+                    NSBezierPath(roundedRect: cell.insetBy(dx: 1, dy: 3), xRadius: 9, yRadius: 9).fill()
+                }
+                let text = NSAttributedString(string: title.name, attributes: [
+                    .font: NSFont.systemFont(ofSize: 13, weight: index == 0 ? .bold : .medium),
+                    .foregroundColor: NSColor.white
+                ])
+                let size = text.size()
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: cell).addClip()
+                text.draw(at: CGPoint(x: cell.midX - size.width / 2, y: cell.midY - size.height / 2))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        } else {
             for (i, label) in items.enumerated() {
                 let cell = info.cell(i)
                 let selected = label == active
@@ -132,10 +181,11 @@ final class HyprVMenuStrip {
     private let background = NSVisualEffectView()
     private let strip = StripView()
     private var timer: Timer?
+    private var menuMotion: Any?
     private var expanded = false
     private var lastInside: TimeInterval = 0
     private var menuPID: pid_t?
-    private var menuEnd: CGFloat?
+    private var titles: [HyprVMenuTitle]?
     private var measurement: Task<Void, Never>?
 
     init(controller: WMController) {
@@ -154,6 +204,14 @@ final class HyprVMenuStrip {
         background.state = .active
         background.blendingMode = .behindWindow
         root.addSubview(background)
+        background.wantsLayer = true
+        let tint = NSView()
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.17, alpha: 0.36).cgColor
+        tint.autoresizingMask = [.width, .height]
+        tint.frame = root.bounds
+        root.addSubview(tint)
+        strip.wantsLayer = true
         root.addSubview(strip)
         strip.onToggle = { [weak self] in
             guard let self else { return }
@@ -176,10 +234,28 @@ final class HyprVMenuStrip {
     }
 
     func stop() {
+        stopMenuTracking()
         timer?.invalidate()
         timer = nil
         measurement?.cancel()
         panel.orderOut(nil)
+    }
+
+    private func stopMenuTracking() {
+        if let menuMotion { NSEvent.removeMonitor(menuMotion) }
+        menuMotion = nil
+    }
+
+    private func trackMenuPointer() {
+        guard menuMotion == nil else { return }
+        menuMotion = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.expanded, let layout = self.strip.layoutInfo, layout.expanded else { return }
+                let point = self.panel.convertPoint(fromScreen: NSEvent.mouseLocation)
+                self.strip.highlightedTitle = self.strip.titles.firstIndex { $0.rect(in: layout.area).contains(point) }
+                if layout.dots.insetBy(dx: -3, dy: -5).contains(point) { self.refresh() }
+            }
+        }
     }
 
     private func refresh() {
@@ -189,6 +265,7 @@ final class HyprVMenuStrip {
                                               left: screen.auxiliaryTopLeftArea)
         else {
             expanded = false
+            stopMenuTracking()
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
@@ -210,34 +287,52 @@ final class HyprVMenuStrip {
                     expanded = false
                 }
             }
+            if panel.isVisible, let layout = strip.layoutInfo, layout.expanded {
+                let point = self.panel.convertPoint(fromScreen: NSEvent.mouseLocation)
+                self.strip.highlightedTitle = self.strip.titles.firstIndex { $0.rect(in: area).contains(point) }
+                if layout.dots.insetBy(dx: -3, dy: -5).contains(point), NSEvent.pressedMouseButtons == 0 {
+                    expanded = false
+                }
+            }
             if expanded, let pid, pid != menuPID {
                 measureMenu(pid)
             }
         }
         if !expanded {
+            stopMenuTracking()
             menuPID = nil
-            menuEnd = nil
+            titles = nil
             measurement?.cancel()
             measurement = nil
         }
+        // Hold the previous frame until the AX read finishes, avoiding a flash
+        // of the unstyled menu between the two presentations.
+        if expanded, measurement != nil { return }
         let workspaces = manager.workspaces(on: monitor)
         let info = HyprVStripLayout(area: area, count: workspaces.count, expanded: expanded)
         // When an app fills the notch shoulder, leave every native menu clickable.
         guard !workspaces.isEmpty, info.step >= 22,
-              !expanded || (menuEnd ?? .infinity) <= info.frame.minX
+              !expanded || info.fits(titles ?? [])
         else {
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
         let labels = workspaces.map(\.name)
         let occupied = Set(workspaces.filter { manager.windowCount(in: $0.id) > 0 }.map(\.name))
-        if panel.frame != info.frame || strip.layoutInfo?.expanded != expanded ||
+        // Draw the labels over their real system hit regions. The app handles
+        // clicks, press-drag, menu traversal and dynamic submenus directly.
+        if expanded { trackMenuPointer() }
+        panel.ignoresMouseEvents = expanded
+        if panel.frame != info.frame || strip.titles != (titles ?? []) || strip.layoutInfo?.expanded != expanded ||
             strip.items != labels || strip.active != active.name || strip.occupied != occupied {
+            if panel.isVisible, strip.layoutInfo?.expanded != expanded {
+                strip.transition(toMenu: expanded)
+            }
+            strip.titles = titles ?? []
             strip.layoutInfo = info
             strip.items = labels
             strip.active = active.name
             strip.occupied = occupied
-            background.isHidden = expanded
             panel.setFrame(info.frame, display: false)
             background.frame = CGRect(origin: .zero, size: info.frame.size)
             strip.frame = background.frame
@@ -248,17 +343,18 @@ final class HyprVMenuStrip {
 
     private func measureMenu(_ pid: pid_t) {
         menuPID = pid
-        menuEnd = nil
+        titles = nil
         measurement?.cancel()
         measurement = Task { [weak self] in
-            let end = await Task.detached(priority: .userInitiated) { Self.rightEdge(pid) }.value
+            let result = await Task.detached(priority: .userInitiated) { Self.readTitles(pid) }.value
             guard !Task.isCancelled, let self, self.menuPID == pid else { return }
-            self.menuEnd = end
+            self.titles = result
+            self.measurement = nil
             self.refresh()
         }
     }
 
-    nonisolated private static func rightEdge(_ pid: pid_t) -> CGFloat? {
+    nonisolated private static func readTitles(_ pid: pid_t) -> [HyprVMenuTitle]? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.10)
         func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -268,14 +364,25 @@ final class HyprVMenuStrip {
         }
         guard let bar = attribute(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID(),
               let items = attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
-              let last = items.last, let position = attribute(last, kAXPositionAttribute),
-              let size = attribute(last, kAXSizeAttribute),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
-        else { return nil }
-        var point = CGPoint.zero
-        var extent = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
-              AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 0 else { return nil }
-        return point.x + extent.width
+              items.count > 1 else { return nil }
+        var result: [HyprVMenuTitle] = []
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.15
+        for item in items.dropFirst() {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            AXUIElementSetMessagingTimeout(item, 0.08)
+            var values: CFArray?
+            let keys = [kAXTitleAttribute, kAXPositionAttribute, kAXSizeAttribute] as CFArray
+            guard AXUIElementCopyMultipleAttributeValues(item, keys, [], &values) == .success,
+                  let fields = values as? [AnyObject], fields.count == 3,
+                  let name = fields[0] as? String, !name.isEmpty,
+                  CFGetTypeID(fields[1]) == AXValueGetTypeID(),
+                  CFGetTypeID(fields[2]) == AXValueGetTypeID() else { return nil }
+            var point = CGPoint.zero
+            var size = CGSize.zero
+            guard AXValueGetValue(fields[1] as! AXValue, .cgPoint, &point),
+                  AXValueGetValue(fields[2] as! AXValue, .cgSize, &size) else { return nil }
+            result.append(HyprVMenuTitle(name: name, left: point.x, width: size.width))
+        }
+        return result
     }
 }
