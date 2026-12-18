@@ -22,9 +22,9 @@ Window preview and motion ideas were evaluated against [tinywm](https://github.c
 
 The default build is optimized. Set `CONFIG=debug` only for debugging. A single visible stack fills the working width subject to application constraints, preserving the saved span when another column appears. Pointer focus reveals clipped tiles even when only a narrow strip is visible. Workspace preview capture is prepared on demand, never by ordinary layout refreshes. Enable gaps.fullscreenUsesOuterGaps to keep the same tile bounds for a single window and workspace fullscreen. Click and keyboard navigation retain explicit focus.
 
-The optional [JankyBorders v1.9.0](https://github.com/FelixKratz/JankyBorders/tree/v1.9.0) patch updates the border surface directly on move and resize callbacks, falls back to a full refresh on failure and coalesces focus checks during event bursts. Borders are hidden when only a one-point parking sliver intersects the displays. Apply `patch -p1 < /path/to/HyprV/borders-1.9.0.patch` at that tag and run `make`. Point the user launch agent at the resulting `bin/borders` binary. Keep only one border service active. The patch requires no polling and does not change Homebrew's binary.
+The HyprV profile uses native window edges. Workspace previews keep the window corners and shadow without adding an outline.
 
-Horizontal focus changes use the real windows. With `centerFocusedColumn = "never"`, a clipped target scrolls into view and a fully visible target can stay where it is. A four-finger release keeps the live viewport if the current or landing column is fully visible within the strip limits. Keyboard and pointer navigation signal the pending border to the patched border service, then submit focus after the viewport spring settles. A mouse press cancels pending focus. This path does not capture the screen.
+Horizontal focus changes use the real windows. With `centerFocusedColumn = "never"`, a clipped target scrolls into view and a fully visible target can stay where it is. A four-finger release keeps the live viewport if the current or landing column is fully visible within the strip limits. Keyboard and pointer navigation submit focus after the viewport spring settles. A mouse press cancels pending focus. This path does not capture the screen.
 
 ## Motion checks
 

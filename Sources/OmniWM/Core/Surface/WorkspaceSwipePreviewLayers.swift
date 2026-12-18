@@ -32,7 +32,7 @@ extension WorkspaceSwipePreview {
             }
         }
 
-        func decoratedLayer(radius: CGFloat, focused: Bool, excludesBorder: Bool) -> CALayer {
+        func decoratedLayer(radius: CGFloat, focused: Bool) -> CALayer {
             // Clip only the content. The outer layer must let its shadow extend beyond the window.
             let outer = CALayer()
             outer.frame = layer.frame
@@ -52,12 +52,6 @@ extension WorkspaceSwipePreview {
                 // Fill the full window independently of any snapshot insets.
                 layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
                 layer.backgroundColor = CGColor(gray: 0.96, alpha: 1)
-            }
-            if !excludesBorder {
-                layer.borderWidth = 2
-                layer.borderColor = focused
-                    ? CGColor(red: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 1)
-                    : CGColor(gray: 89 / 255, alpha: 170 / 255)
             }
             outer.addSublayer(layer)
             return outer
@@ -173,7 +167,7 @@ extension WorkspaceSwipePreview {
             if HyprVEnabled() {
                 let radius = SkyLight.shared.cornerSample(forWindowId: item.token.windowId)?.radii.topLeft ?? 16
                 layer.addSublayer(content.decoratedLayer(
-                    radius: radius, focused: item.focused, excludesBorder: item.excludesBorder
+                    radius: radius, focused: item.focused
                 ))
             } else {
                 layer.addSublayer(content.layer)

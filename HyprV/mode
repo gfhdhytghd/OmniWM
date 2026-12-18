@@ -23,7 +23,9 @@ if sys.argv[1]=='battery':
  battery=not battery
  on='false' if battery else 'true'
  t=change(t,'general',animationsEnabled=on)
- import subprocess
- subprocess.run(['/opt/homebrew/bin/borders','active_color='+('0x00000000' if battery else '0xffcdd6f4'),'inactive_color='+('0x00000000' if battery else '0xaa595959')],timeout=3)
- t=change(t,'gaps',size=1 if battery else 5,left=1 if battery else 5,right=1 if battery else 5,top=2 if battery else 0,bottom=2 if battery else 10)
+ # The top strut includes the system menu. Preserve its configured height.
+ outer = t.split('    gaps = {', 1)[1].split('    },', 1)[0]
+ edge = lambda key: int(re.search(r'(?m)^ +'+key+r' = (\d+)', outer)[1])
+ menu_height = max(0, edge('top') - edge('left'))
+ t=change(t,'gaps',size=1 if battery else 5,left=1 if battery else 5,right=1 if battery else 5,top=menu_height+(1 if battery else 5),bottom=1 if battery else 5)
 write(settings,t)

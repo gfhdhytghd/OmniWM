@@ -121,8 +121,7 @@ extension WorkspaceSwipePresentation {
             }
             guard let frame, !frame.isNull, !frame.isInfinite, frame.width > 0, frame.height > 0 else { return nil }
             if frame.intersects(monitor.visibleFrame) {
-                let mirrored = NSRunningApplication(processIdentifier: entry.pid)?.bundleIdentifier == "com.apple.ScreenContinuity"
-                items.append(.init(handle: handle, frame: frame, focused: entry.token == focused, excludesBorder: mirrored))
+                items.append(.init(handle: handle, frame: frame, focused: entry.token == focused))
             }
         }
         return Workspace(id: id, items: items)

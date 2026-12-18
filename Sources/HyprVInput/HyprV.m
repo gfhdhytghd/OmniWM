@@ -353,12 +353,3 @@ void HyprVStart(HyprVDrag handler) {
 }
 
 bool HyprVEnabled(void) { return dragHandler != NULL; }
-
-#import <notify.h>
-void HyprVFocusBorder(uint32_t wid) {
-    static int token;
-    static dispatch_once_t once;
-    const char *name = "app.hyprv.pending-focus";
-    dispatch_once(&once, ^{ notify_register_check(name, &token); });
-    if (notify_set_state(token, wid) == NOTIFY_STATUS_OK) notify_post(name);
-}

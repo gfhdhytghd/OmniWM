@@ -170,18 +170,34 @@ private final class HyprVTrayButton: NSView {
         defer { shown = []; selection = nil }
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let icons = NSStackView()
+        icons.orientation = .horizontal
+        icons.spacing = 3
+        icons.edgeInsets = NSEdgeInsets(top: 3, left: 7, bottom: 3, right: 7)
         for (index, slot) in shown.enumerated() {
-            guard let app = NSRunningApplication(processIdentifier: slot.pid), !app.isTerminated else { continue }
+            guard let app = NSRunningApplication(processIdentifier: slot.pid), !app.isTerminated,
+                  let image = app.icon?.copy() as? NSImage else { continue }
             let title = app.localizedName ?? app.bundleIdentifier ?? "Application"
-            let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            let icon = app.icon?.copy() as? NSImage
-            icon?.size = NSSize(width: 18, height: 18)
-            item.image = icon
-            menu.addItem(item)
+            image.size = NSSize(width: 24, height: 24)
+            let button = NSButton(image: image, target: self, action: #selector(choose(_:)))
+            button.tag = index
+            button.imagePosition = .imageOnly
+            button.isBordered = false
+            button.showsBorderOnlyWhileMouseInside = true
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+            button.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            icons.addArrangedSubview(button)
         }
-        guard menu.numberOfItems > 0 else { return }
+        guard !icons.arrangedSubviews.isEmpty else { return }
+        let item = NSMenuItem()
+        icons.setFrameSize(icons.fittingSize)
+        item.view = icons
+        menu.addItem(item)
+        menu.appearance = NSAppearance(named: .darkAqua)
+        trackingMenu = menu
+        defer { trackingMenu = nil }
         menu.popUp(positioning: nil, at: CGPoint(x: window.frame.midX - menu.size.width / 2,
                                                 y: window.frame.minY), in: nil)
         guard let slot = selection else { return }
@@ -199,8 +215,11 @@ private final class HyprVTrayButton: NSView {
         }
     }
 
-    @objc private func choose(_ item: NSMenuItem) {
+    private weak var trackingMenu: NSMenu?
+
+    @objc private func choose(_ item: NSButton) {
         if shown.indices.contains(item.tag) { selection = shown[item.tag] }
+        trackingMenu?.cancelTracking()
     }
 }
 

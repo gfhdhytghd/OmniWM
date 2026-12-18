@@ -13,11 +13,9 @@ final class WorkspaceSwipePreview {
         let frame: CGRect
 
         let focused: Bool
-        let excludesBorder: Bool
 
-        init(handle: WindowHandle, frame: CGRect, focused: Bool = false, excludesBorder: Bool = false) {
+        init(handle: WindowHandle, frame: CGRect, focused: Bool = false) {
             self.focused = focused
-            self.excludesBorder = excludesBorder
             self.handle = handle
             token = handle.token
             self.frame = frame

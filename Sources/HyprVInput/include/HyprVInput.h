@@ -12,6 +12,5 @@ void HyprVSetPanelHandler(HyprVBringPanel handler);
 void HyprVStart(HyprVDrag handler);
 bool HyprVEnabled(void);
 void HyprVSetDragElement(void *element);
-void HyprVFocusBorder(uint32_t wid);
 
 void HyprVVerifyOrder(const char *request);

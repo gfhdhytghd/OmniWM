@@ -74,6 +74,24 @@ final class HyprVMenuStripTests: XCTestCase {
         XCTAssertTrue(clock.isClock)
     }
 
+    func testWorkspaceCornersAndTilesHaveConcentricArcs() {
+        let desktop = CGRect(x: -1470, y: 0, width: 1470, height: 923)
+        for gap: CGFloat in [2, 10] {
+            let tile = desktop.insetBy(dx: gap, dy: gap)
+            for corner in HyprVWorkspaceCorner.allCases {
+                for radius: CGFloat in [9, 16, 21] {
+                    let mask = corner.frame(in: desktop, radius: radius, spacing: gap)
+                    XCTAssertEqual(mask.width, radius + gap)
+                    XCTAssertEqual(mask.height, mask.width)
+                    XCTAssertEqual(corner.point(mask), corner.point(desktop))
+                    let center = CGPoint(x: corner.left ? mask.maxX : mask.minX,
+                                         y: corner.top ? mask.minY : mask.maxY)
+                    XCTAssertEqual(center, corner.point(tile.insetBy(dx: radius, dy: radius)))
+                }
+            }
+        }
+    }
+
     func testHiddenMenuBarAndNarrowDisplaysAreLeftAlone() {
         XCTAssertNil(HyprVStripLayout.area(screen: screen, visible: screen, left: left))
         XCTAssertNil(HyprVStripLayout.area(

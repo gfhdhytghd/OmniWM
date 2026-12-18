@@ -190,6 +190,7 @@ final class HyprVMenuStrip {
     private weak var controller: WMController?
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
+    private let corners = HyprVWorkspaceCorners()
     private let rail = HyprVStatusRail()
     private let strip = StripView()
     private var timer: Timer?
@@ -247,6 +248,7 @@ final class HyprVMenuStrip {
     }
 
     func stop() {
+        corners.hide()
         rail.hide()
         timer?.invalidate()
         timer = nil
@@ -262,10 +264,12 @@ final class HyprVMenuStrip {
                                               left: screen.auxiliaryTopLeftArea)
         else {
             expanded = false
+            corners.hide()
             rail.hide()
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
+        corners.refresh(controller: controller, display: display, bounds: screen.visibleFrame)
         rail.refresh(area: area, screen: screen.frame)
         let manager = controller.workspaceManager
         let monitor = Monitor.ID(displayId: display)

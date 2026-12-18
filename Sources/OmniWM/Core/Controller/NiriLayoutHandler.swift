@@ -2,7 +2,6 @@
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import AppKit
-import HyprVInput
 import Foundation
 import QuartzCore
 
@@ -144,7 +143,6 @@ enum StructuralMutationOutcome: Equatable {
         self.pendingLanding = nil
         landingFrameWait?.cancel()
         landingFrameWait = nil
-        HyprVFocusBorder(0)
     }
 
     func deferWhileScrolling(
@@ -168,7 +166,6 @@ enum StructuralMutationOutcome: Equatable {
             workspace: ws, token: window.token, source: controller.workspaceManager.nativeManagedFocusToken,
             origin: origin
         )
-        HyprVFocusBorder(UInt32(window.token.windowId))
         return true
     }
 
