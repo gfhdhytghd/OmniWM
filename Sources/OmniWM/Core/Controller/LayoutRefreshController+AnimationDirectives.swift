@@ -28,6 +28,7 @@ extension LayoutRefreshController {
                       !controller.workspaceManager.hasPendingNativeFullscreenTransition(in: workspaceId),
                       focusSeqAccepted
                 else { continue }
+                niriHandler.verifyTrailingArrival(token, in: workspaceId)
                 if controller.workspaceManager.nativeManagedFocusToken == token,
                    controller.workspaceManager.pendingFocusedToken == nil,
                    controller.intentLedger.activeManagedRequest == nil

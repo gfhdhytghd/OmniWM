@@ -465,3 +465,29 @@ final class NiriOverscrollLayoutTests: XCTestCase {
         XCTAssertEqual(rendered.minX, frame.minX + 200)
     }
 }
+
+extension NiriOverscrollLayoutTests {
+    func testTrailingArrivalRetriesOnlyLostWidthAtPlannedEdge() {
+        let target = CGRect(x: 228, y: 38, width: 1232, height: 903)
+        var actual = target
+        actual.size.width = 892
+        XCTAssertTrue(NiriLayoutHandler.arrivalNeedsResize(target: target, actual: actual, rightEdge: 1460))
+        XCTAssertFalse(NiriLayoutHandler.arrivalNeedsResize(target: target, actual: actual, rightEdge: 1700))
+        actual.origin.x += 50
+        XCTAssertFalse(NiriLayoutHandler.arrivalNeedsResize(target: target, actual: actual, rightEdge: 1460))
+        actual = target
+        actual.size.width -= 1
+        XCTAssertFalse(NiriLayoutHandler.arrivalNeedsResize(target: target, actual: actual, rightEdge: 1460))
+    }
+
+    func testArrivalPushbackOnlyReclaimsExcessClipping() {
+        func correction(_ left: CGFloat, _ right: CGFloat) -> CGFloat {
+            NiriLayoutHandler.arrivalPushback(firstX: left, lastX: right, viewport: frame, gap: 5)
+        }
+        XCTAssertEqual(correction(-500, 655), 340)
+        XCTAssertEqual(correction(-15, 655), 20)
+        XCTAssertEqual(correction(5, 655), 0)
+        XCTAssertEqual(correction(-500, 995), 0)
+        XCTAssertEqual(correction(-500, 1100), 0)
+    }
+}

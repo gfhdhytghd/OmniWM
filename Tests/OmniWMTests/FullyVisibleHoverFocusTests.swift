@@ -125,7 +125,7 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
         }
     }
 
-    func testHoverLandingKeepsFocusDeferredWithoutSlowingTheViewportSpring() throws {
+    func testHoverLandingUsesPacingAndReplaysDeferredHoverBeforeFocus() throws {
         try withFixture(hyprVEnabled: true) { fixture in
             let controller = fixture.controller
             let handler = controller.niriLayoutHandler
@@ -138,11 +138,12 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
 
             XCTAssertTrue(handler.deferWhileScrolling(fixture.target, in: fixture.workspaceId, origin: .focusFollowsMouse))
             XCTAssertTrue(handler.hasPendingHoverLanding(for: fixture.target.token))
-            XCTAssertFalse(handler.shouldPaceLanding(in: fixture.workspaceId))
+            XCTAssertTrue(handler.hasPendingLanding(in: fixture.workspaceId))
+            XCTAssertFalse(handler.shouldFinishLandingBeforeHoverReplay(in: fixture.workspaceId))
             XCTAssertTrue(fixture.recorder.tokens.isEmpty)
 
             XCTAssertTrue(handler.deferWhileScrolling(fixture.target, in: fixture.workspaceId, origin: .pointerHover))
-            XCTAssertTrue(handler.shouldPaceLanding(in: fixture.workspaceId))
+            XCTAssertTrue(handler.shouldFinishLandingBeforeHoverReplay(in: fixture.workspaceId))
             XCTAssertTrue(fixture.recorder.tokens.isEmpty)
         }
     }

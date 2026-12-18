@@ -134,7 +134,7 @@ enum StructuralMutationOutcome: Equatable {
         pendingLanding?.origin == .focusFollowsMouse && pendingLanding?.token == token
     }
 
-    func shouldPaceLanding(in workspace: WorkspaceDescriptor.ID) -> Bool {
+    func shouldFinishLandingBeforeHoverReplay(in workspace: WorkspaceDescriptor.ID) -> Bool {
         guard let pendingLanding, pendingLanding.workspace == workspace else { return false }
         return pendingLanding.origin != .focusFollowsMouse
     }
@@ -358,7 +358,7 @@ enum StructuralMutationOutcome: Equatable {
             if engine.isHyprVEnabled(), case let .spring(config) = state.offsetTransition.kind {
                 // Pointer crossings should not wait through the long keyboard spring tail.
                 state.offsetTransition.kind = .spring(SpringConfig(
-                    dampingRatio: config.dampingRatio, stiffness: config.stiffness * 1.96,
+                    dampingRatio: config.dampingRatio, stiffness: config.stiffness,
                     epsilon: max(0.25, config.epsilon), velocityEpsilon: max(4, config.velocityEpsilon)
                 ))
             }

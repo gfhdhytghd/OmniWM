@@ -1,6 +1,33 @@
 --- a/src/border.c
 +++ b/src/border.c
-@@ -306,31 +306,23 @@
+@@ -303,2 +303,26 @@
+   });
++}
++
++// Resize the existing surface without re-querying space, level and order.
++static bool border_resize_in_place(struct border* border, struct settings* settings,
++                                   CGRect bounds, CGPoint pos, CGFloat pad) {
++  if (border->too_small || border_check_too_small(border, bounds)) return false;
++  CGRect frame = CGRectInset(bounds, -pad, -pad);
++  frame.origin = CGPointZero;
++  CFTypeRef region = NULL;
++  CGSNewRegionWithRect(&frame, &region);
++  if (!region) return false;
++  SLSWindowFreezeWithOptions(border->cid, border->wid, NULL);
++  CGError result = SLSSetWindowShape(border->cid, border->wid, pos.x, pos.y, region);
++  CFRelease(region);
++  if (result != kCGErrorSuccess) {
++    SLSWindowThaw(border->cid, border->wid);
++    return false;
++  }
++  border->origin = pos;
++  border->frame = frame;
++  border->target_bounds = bounds;
++  border->drawing_bounds = (CGRect){CGPointMake(pad, pad), bounds.size};
++  border_draw(border, frame, settings);
++  return true;
+ }
+@@ -306,31 +330,24 @@
  void border_move(struct border* border) {
 +  struct settings* settings = border_get_settings(border);
    pthread_mutex_lock(&border->mutex);
@@ -14,7 +41,8 @@
 +    CGPoint pos = CGPointMake(bounds.origin.x - pad, bounds.origin.y - pad);
 +    // Resize and move notifications can arrive in either order during a layout change.
 +    if (!CGSizeEqualToSize(bounds.size, border->drawing_bounds.size)) {
-+      border_update_internal(border, settings);
++      if (!border_resize_in_place(border, settings, bounds, pos, pad))
++        border_update_internal(border, settings);
 +    } else if (!CGPointEqualToPoint(pos, border->origin)) {
 +      extern CGError SLSMoveWindow(int, uint32_t, CGPoint*);
 +      if (SLSMoveWindow(border->cid, border->wid, &pos) == kCGErrorSuccess) {
@@ -116,3 +144,76 @@
 +  extern void watch_hyprv_landing(struct table* windows);
 +  watch_hyprv_landing(&g_windows);
    CFRunLoopRun();
+--- a/src/events.c
++++ b/src/events.c
+@@ -1 +1,2 @@
++#include <time.h>
+ #include "events.h"
+@@ -37,2 +38,16 @@
+
++// Apply only the latest focus state once per burst of order/title notifications.
++static void schedule_focus_check(unsigned milliseconds) {
++  static uint64_t deadline;
++  uint64_t next = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + milliseconds * NSEC_PER_MSEC;
++  if (deadline && deadline <= next) return;
++  deadline = next;
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, milliseconds * NSEC_PER_MSEC),
++                 dispatch_get_main_queue(), ^{
++    if (deadline != next) return;
++    deadline = 0;
++    windows_determine_and_focus_active_window(&g_windows);
++  });
++}
++
+ static void window_spawn_handler(uint32_t event, struct window_spawn_data* data, size_t _, int cid) {
+@@ -47,3 +62,3 @@
+       debug("Window Created: %d %d\n", wid, sid);
+-      windows_determine_and_focus_active_window(windows);
++      schedule_focus_check(10);
+     }
+@@ -53,3 +68,3 @@
+     }
+-    windows_determine_and_focus_active_window(windows);
++    schedule_focus_check(10);
+   }
+@@ -61,16 +76,15 @@
+
+-  if (is_own_window(cid, wid)) return;
++  if (event == EVENT_WINDOW_MOVE || event == EVENT_WINDOW_RESIZE) {
++    struct border* border = table_find(windows, &wid);
++    if (!border) return;
++    if (!border->wid || border->too_small) border_update(border, false);
++    else border_move(border);
++    return;
++  }
+
+-  if (event == EVENT_WINDOW_MOVE) {
+-    debug("Window Move: %d\n", wid);
+-    windows_window_move(windows, wid);
+-  } else if (event == EVENT_WINDOW_RESIZE) {
+-    debug("Window Resize: %d\n", wid);
+-    windows_window_update(windows, wid);
+-  } else if (event == EVENT_WINDOW_REORDER) {
++  if (is_own_window(cid, wid)) return;
++  if (event == EVENT_WINDOW_REORDER) {
+     debug("Window Reorder (and focus): %d\n", wid);
+     windows_window_update(windows, wid);
+-    DELAY_ASYNC_EXEC_ON_MAIN_THREAD(10000, {
+-      windows_determine_and_focus_active_window(windows);
+-    });
++    schedule_focus_check(10);
+   } else if (event == EVENT_WINDOW_LEVEL) {
+@@ -80,5 +94,3 @@
+     debug("Window Focus\n");
+-    DELAY_ASYNC_EXEC_ON_MAIN_THREAD(50000, {
+-      windows_determine_and_focus_active_window(windows);
+-    });
++    schedule_focus_check(50);
+   } else if (event == EVENT_WINDOW_UNHIDE) {
+@@ -97,5 +109,3 @@
+   debug("Window Focus\n");
+-  DELAY_ASYNC_EXEC_ON_MAIN_THREAD(50000, {
+-    windows_determine_and_focus_active_window(&g_windows);
+-  });
++  schedule_focus_check(50);
+ }

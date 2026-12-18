@@ -181,3 +181,67 @@ extension NiriLayoutHandler {
         return token
     }
 }
+
+extension NiriLayoutHandler {
+    static func arrivalNeedsResize(target: CGRect, actual: CGRect, rightEdge: CGFloat) -> Bool {
+        !actual.isEmpty && abs(target.maxX - rightEdge) <= 2
+            && abs(actual.minX - target.minX) <= 2 && actual.width + 4 < target.width
+    }
+
+    static func arrivalPushback(firstX: CGFloat, lastX: CGFloat, viewport: CGRect, gap: CGFloat) -> CGFloat {
+        let excess = min(viewport.minX + gap - firstX, viewport.maxX - gap - lastX)
+        return excess > 2 ? excess : 0
+    }
+
+    // Some apps restore their own startup width after acknowledging the initial AX resize.
+    // Check the settled window once, without sampling WindowServer on animation ticks.
+    func verifyTrailingArrival(_ token: WindowToken, in id: WorkspaceDescriptor.ID) {
+        guard let controller, controller.hasStartedServices, let engine = controller.niriEngine,
+              engine.isHyprVEnabled(), let node = engine.findNode(for: token, in: id),
+              let column = engine.column(of: node), engine.columns(in: id).count > 1,
+              engine.columns(in: id).last === column else { return }
+
+        Task { @MainActor [weak controller, weak node, weak column] in
+            for _ in 0 ..< 12 {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled, let controller, controller.hasStartedServices,
+                      let node, let column, let engine = controller.niriEngine,
+                      engine.findNode(for: token, in: id) === node,
+                      engine.column(of: node) === column, engine.columns(in: id).last === column,
+                      engine.interactiveResize == nil, engine.interactiveMove == nil,
+                      !controller.mouseEventHandler.isInteractiveGestureActive,
+                      !controller.mouseEventHandler.isTrackpadSwipeSessionActive,
+                      !controller.workspaceManager.animationDriver.hasGesture(in: id)
+                else { return }
+                let manager = controller.workspaceManager
+                if manager.animationDriver.hasMotion(in: id) || self.hasScrollAnimation(for: id)
+                    || controller.axManager.hasOutstandingFrameWrite(for: token) { continue }
+                guard manager.nativeManagedFocusToken == token, manager.activeLayoutKind(for: id) == .niri,
+                      let monitor = manager.monitor(for: id), manager.activeWorkspace(on: monitor.id)?.id == id,
+                      let layout = engine.monitorForWorkspace(id), layout.orientation == .horizontal,
+                      let entry = manager.entry(for: token), entry.workspaceId == id, entry.mode == .tiling,
+                      entry.layoutReason == .standard, entry.hiddenState == nil, !manager.isWindowSuppressedByMacOS(entry),
+                      let ref = entry.axRef, !node.isFullscreen, let target = node.renderedFrame,
+                      let bounds = SkyLight.shared.getWindowBounds(UInt32(token.windowId))
+                else { return }
+                let geometry = controller.niriInteractionGeometry(for: monitor, scale: layout.scale)
+                let actual = ScreenCoordinateSpace.toAppKit(rect: bounds)
+                let edge = geometry.workingFrame.maxX - geometry.innerGap
+                if Self.arrivalNeedsResize(target: target, actual: actual, rightEdge: edge) {
+                    controller.axManager.invalidateAppliedFrame(for: token.windowId)
+                    controller.axManager.forceApplyNextFrame(for: token.windowId)
+                    controller.axManager.applyFramesParallel([.init(pid: entry.pid, window: ref, frame: target)])
+                } else if let first = engine.columns(in: id).first?.windowNodes.first?.renderedFrame,
+                          abs(actual.maxX - target.maxX) <= 2 {
+                    let shift = Self.arrivalPushback(firstX: first.minX, lastX: target.maxX,
+                                                     viewport: geometry.workingFrame, gap: geometry.innerGap)
+                    let state = manager.niriViewportState(for: id)
+                    if shift > 0, state.selectedNodeId == node.id, !state.preservesGestureOffset {
+                        _ = try? self.scrollWorkspace(id, to: state.viewOffset - shift, animate: true)
+                    }
+                }
+                return
+            }
+        }
+    }
+}
