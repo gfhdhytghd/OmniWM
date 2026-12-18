@@ -3,6 +3,7 @@
 
 import CoreGraphics
 import Foundation
+import HyprVInput
 
 extension SkyLight {
     var resolvedCornerRadiiAvailable: Bool {
@@ -28,7 +29,7 @@ extension SkyLight {
             windowIteratorGetBounds = queries.windowIteratorGetBounds,
             windowIteratorGetResolvedCornerRadii = queries.windowIteratorGetResolvedCornerRadii,
             windowIteratorGetCornerRadii = queries.windowIteratorGetCornerRadii,
-            captureWindowList = surfaces.captureWindowList
+            captureWindowList = HyprVEnabled() ? nil : surfaces.captureWindowList
         ] cid in
             let windowNumbers = [NSNumber(value: wid)] as CFArray
             guard let query = windowQueryWindows(cid, windowNumbers, 0)?.takeRetainedValue(),

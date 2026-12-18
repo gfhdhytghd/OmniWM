@@ -7,6 +7,27 @@ import XCTest
 
 final class ParkingEdgeMaskTests: XCTestCase {
     @MainActor
+    func testResizingRightEdgeReusesWallpaperStrip() throws {
+        let key = ParkingEdgeMaskKey(monitorId: .init(displayId: 91), side: .right)
+        let image = try XCTUnwrap(CGContext(
+            data: nil, width: 192, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )?.makeImage())
+        var samples = 0
+        let window = ParkingEdgeMaskWindow(
+            key: key, pointerLocation: { .zero }, sleep: { _ in },
+            canInteract: { _ in true }, animationsEnabled: { false },
+            wallpaperImage: { _ in samples += 1; return image }, onActivate: { _ in false }
+        )
+        defer { window.destroy() }
+        for width in [4, 22, 96, 8] {
+            window.apply(.init(key: key, frame: CGRect(x: 200 - width, y: 100, width: width, height: 40),
+                               wallpaperEdge: true, drawsMask: false))
+        }
+        XCTAssertEqual(samples, 1)
+    }
+
+    @MainActor
     func testWallpaperEdgeOccludesParkedWindowsEvenWhenWallpaperCaptureFails() {
         let key = ParkingEdgeMaskKey(monitorId: .init(displayId: 91), side: .right)
         let window = ParkingEdgeMaskWindow(

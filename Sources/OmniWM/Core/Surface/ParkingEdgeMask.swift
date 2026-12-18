@@ -84,6 +84,20 @@ final class ParkingEdgeMaskWindow: NSPanel {
     private let onActivate: @MainActor (ParkingEdgeNavigation) -> Bool
     private let wallpaperImage: @MainActor (CGRect) -> CGImage?
     private var appliedMask: DesiredParkingEdgeMask?
+    private var edgeStrip: (frame: CGRect, image: CGImage)?
+
+    // The right cover changes width while scrolling. Crop one strip instead
+    // of sampling the desktop on each geometry change.
+    private func edgeImage(for frame: CGRect) -> CGImage? {
+        if let strip = edgeStrip, strip.frame.contains(frame) {
+            return SkyLight.crop(strip.image, from: strip.frame, to: frame)
+        }
+        let width = key.side == .right ? max(96, frame.width) : frame.width
+        let region = CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
+        guard let image = wallpaperImage(region) else { return nil }
+        edgeStrip = (region, image)
+        return SkyLight.crop(image, from: region, to: frame)
+    }
     private var phase = HoverPhase.outside
     private(set) var dwellTask: Task<Void, Never>?
     private var fin: ParkingEdgeFinWindow?
@@ -172,7 +186,7 @@ final class ParkingEdgeMaskWindow: NSPanel {
         appliedMask = mask
         ignoresMouseEvents = mask.wallpaperEdge && mask.navigation == nil
         if previous?.wallpaperEdge != mask.wallpaperEdge || previous?.frame != mask.frame {
-            contentView?.layer?.contents = mask.wallpaperEdge ? wallpaperImage(mask.frame) : nil
+            contentView?.layer?.contents = mask.wallpaperEdge ? edgeImage(for: mask.frame) : nil
         }
         let coversEdge = mask.drawsMask || mask.wallpaperEdge
         if previous.map({ $0.drawsMask || $0.wallpaperEdge }) != coversEdge {

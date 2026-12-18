@@ -160,6 +160,9 @@ extension WorkspaceSwipePresentation {
 
 extension WMController {
     func workspaceSwipeFrame(for monitor: borrowing Monitor, scale: CGFloat) -> CGRect {
+        // The preview must cover the outer gaps too. Otherwise the mask below
+        // it cuts a straight line through the moving shadows.
+        if HyprVEnabled() { return monitor.visibleFrame }
         let revision = settings.layoutConfigurationRevision
         let cachedFrame = Self.cachedSwipeLayoutFrame(
             &cachedMonitorLayout, monitor: monitor, scale: scale, revision: revision

@@ -7,6 +7,34 @@ import XCTest
 
 @MainActor
 final class WorkspaceSwipePreviewWarmupTests: XCTestCase {
+    func testStillSwipeSkipsContactWarmupAndStreaming() {
+        let driver = OverviewPreviewTestDriver()
+        let capture = driver.makeCapture(consumer: .workspaceSwipe, adoptsProvisionalPreviews: false)
+        let cache = OverviewWallpaperCache()
+        var samples = 0
+        cache.captureWallpaper = { _ in samples += 1; return nil }
+        cache.desktopImageURL = { _ in nil }
+        let preview = WorkspaceSwipePreview(
+            ownedWindowRegistry: OwnedWindowRegistry(), previewCapture: capture,
+            backdrop: WorkspaceSwipeBackdrop(wallpaperCache: cache),
+            hasCaptureAccess: { true }, allowsMissingFrames: { true },
+            stationaryWallpaper: { true }, stillsOnly: true
+        )
+        defer { preview.stop(); driver.finish() }
+        let source = [item(1)]
+        let destination = [item(2)]
+        preview.captureSource(monitor: monitor)
+        preview.warm(source: source, destination: destination, monitor: monitor)
+        XCTAssertNil(preview.sourceSnapshotTask)
+        XCTAssertEqual(samples, 0)
+        XCTAssertFalse(preview.isWarming)
+        XCTAssertTrue(preview.begin(source: source, destination: destination, monitor: monitor))
+        preview.startPresentationCaptures()
+        preview.prefetch(shown: source, upcoming: destination, monitor: monitor)
+        XCTAssertFalse(capture.hasPendingFirstFrames)
+        XCTAssertTrue(driver.streams.isEmpty)
+    }
+
     func testWarmupStopsEachStreamAtFirstFrameAndCompletesWithoutPanel() async throws {
         let driver = OverviewPreviewTestDriver()
         let capture = driver.makeCapture(consumer: .workspaceSwipe, adoptsProvisionalPreviews: false)

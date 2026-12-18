@@ -85,6 +85,7 @@ final class WorkspaceSwipePreview {
 
     private let ownedWindowRegistry: OwnedWindowRegistry
     private let capture: OverviewThumbnailCapture
+    private let stillsOnly: Bool
     let hasCaptureAccess: @MainActor () -> Bool
     private let backdrop: WorkspaceSwipeBackdrop
     private let captureDisplay: @MainActor (Monitor, CGRect) async -> CGImage?
@@ -119,9 +120,11 @@ final class WorkspaceSwipePreview {
         hasCaptureAccess: @escaping @MainActor () -> Bool = { ScreenCapturePermissionMonitor.shared.isGranted },
         allowsMissingFrames: @escaping @MainActor () -> Bool = { HyprVEnabled() },
         stationaryWallpaper: @escaping @MainActor () -> Bool = { HyprVEnabled() },
+        stillsOnly: Bool = HyprVEnabled(),
         captureDisplay: (@MainActor (Monitor, CGRect) async -> CGImage?)? = nil
     ) {
         self.ownedWindowRegistry = ownedWindowRegistry
+        self.stillsOnly = stillsOnly
         self.hasCaptureAccess = hasCaptureAccess
         self.allowsMissingFrames = allowsMissingFrames
         self.stationaryWallpaper = stationaryWallpaper
@@ -382,7 +385,9 @@ extension WorkspaceSwipePreview {
         source: [Item], destination: [Item], monitor: Monitor, workingFrame: CGRect? = nil,
         sourceWorkspace: WorkspaceDescriptor.ID? = nil
     ) {
-        guard panel == nil else { return }
+        // Four contacts are still ambiguous here. A horizontal scroll must
+        // never start a workspace stream or sample the wallpaper.
+        guard !stillsOnly, panel == nil else { return }
         let scene = scaled(Scene(
             source: source, destination: destination, monitor: monitor, workingFrame: workingFrame,
             sourceWorkspace: sourceWorkspace
@@ -396,7 +401,7 @@ extension WorkspaceSwipePreview {
     func captureSource(
         monitor: Monitor, workingFrame: CGRect? = nil, sourceWorkspace: WorkspaceDescriptor.ID? = nil
     ) {
-        guard panel == nil, !stationaryWallpaper() else { return }
+        guard !stillsOnly, panel == nil, !stationaryWallpaper() else { return }
         dropSourceSnapshot()
         guard hasCaptureAccess() else { return }
         let key = WorkspaceSwipeDisplaySnapshot.Key(monitor: monitor, frame: workingFrame, workspace: sourceWorkspace)
@@ -450,7 +455,7 @@ extension WorkspaceSwipePreview {
     }
 
     func prefetch(shown: [Item], upcoming: [Item], monitor: Monitor, workingFrame: CGRect? = nil) {
-        guard panel != nil else { return }
+        guard !stillsOnly, panel != nil else { return }
         let scene = scaled(Scene(
             source: shown.filter { contents[$0.handle] != nil }, destination: upcoming,
             monitor: monitor, workingFrame: workingFrame, sourceWorkspace: nil
@@ -485,6 +490,8 @@ extension WorkspaceSwipePreview {
     }
 
     private func reconcile(_ scene: Scene, includeSource: Bool, warming: Bool) {
+        // makeWorkspaceLayer samples each missing window once on presentation.
+        guard !stillsOnly else { return }
         let destination = scene.requests(for: scene.destination)
         let visible = destination + scene.requests(for: scene.source)
         capture.discardInsufficientPreviews(for: visible)
