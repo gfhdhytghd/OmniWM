@@ -3,6 +3,7 @@
 
 import AppKit
 import CoreGraphics
+import QuartzCore
 @testable import OmniWM
 import XCTest
 
@@ -533,5 +534,58 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
             controller: controller, workspaceId: workspaceId, monitor: monitor,
             target: nodes[1], recorder: recorder
         ))
+    }
+}
+
+extension FullyVisibleHoverFocusTests {
+    func testHyprVHoverAndKeyboardRevealFollowTheSameTrajectory() throws {
+        let keyboard = try revealSamples(hover: false)
+        let hover = try revealSamples(hover: true)
+        XCTAssertEqual(hover.count, keyboard.count)
+        for (index, pair) in zip(hover, keyboard).enumerated() {
+            XCTAssertEqual(pair.0, pair.1, accuracy: 0.01, "frame \(index)")
+        }
+        XCTAssertGreaterThan(abs(try XCTUnwrap(hover.first) - XCTUnwrap(hover.last)), 300)
+        XCTAssertGreaterThan(abs(hover[6] - hover[30]), 50)
+    }
+
+    private func revealSamples(hover: Bool) throws -> [CGFloat] {
+        var samples: [CGFloat] = []
+        try withFixture(hyprVEnabled: true) { fixture in
+            let controller = fixture.controller
+            let handler = controller.niriLayoutHandler
+            let engine = try XCTUnwrap(controller.niriEngine)
+            let ws = fixture.workspaceId
+            controller.motionPolicy.animationsEnabled = true
+            controller.motionPolicy.animationSpeed = 0.75
+            controller.layoutRefreshController.displayLinkActivationForTests = { _ in true }
+            for column in engine.columns(in: ws) {
+                column.width = .fixed(750)
+                column.cachedWidth = 750
+            }
+            defer { handler.cancelLanding() }
+            var before = CACurrentMediaTime()
+            if hover {
+                handler.activatePointerHoveredWindow(fixture.target, in: ws)
+            } else {
+                XCTAssertTrue(handler.focusNeighbor(direction: .right))
+            }
+            var after = CACurrentMediaTime() + 0.01
+            let manager = controller.workspaceManager
+            let state = manager.niriViewportState(for: ws)
+            XCTAssertEqual(state.selectedNodeId, fixture.target.id)
+            XCTAssertTrue(handler.hasPendingLanding(in: ws))
+            @MainActor func offset(_ time: TimeInterval) throws -> CGFloat {
+                try XCTUnwrap(manager.animationDriver.liveViewOffset(in: ws, semanticOffset: state.viewOffset, at: time))
+            }
+            // Align both clocks to the first subpixel of motion without waiting for real display ticks.
+            let initial = try offset(before)
+            for _ in 0 ..< 40 {
+                let midpoint = (before + after) / 2
+                if abs(try offset(midpoint) - initial) < 0.001 { before = midpoint } else { after = midpoint }
+            }
+            samples = try (0 ... 30).map { try offset(after + Double($0) / 60) }
+        }
+        return samples
     }
 }

@@ -355,13 +355,8 @@ enum StructuralMutationOutcome: Equatable {
                     startAnimation: false
                 )
             )
-            if engine.isHyprVEnabled(), case let .spring(config) = state.offsetTransition.kind {
-                // Pointer crossings should not wait through the long keyboard spring tail.
-                state.offsetTransition.kind = .spring(SpringConfig(
-                    dampingRatio: config.dampingRatio, stiffness: config.stiffness,
-                    epsilon: max(0.25, config.epsilon), velocityEpsilon: max(4, config.velocityEpsilon)
-                ))
-            }
+            // Keep the same spring as directional navigation. Its epsilon
+            // determines the entire duration, not just the final pixel.
             shouldStartScrollAnimation = state.hasPendingOffsetAnimation
             shouldRequestRelayout = state.offsetTransition.kind == .jump
         }
