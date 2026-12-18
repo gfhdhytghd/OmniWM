@@ -6,6 +6,22 @@ import AppKit
 import XCTest
 
 final class ParkingEdgeMaskTests: XCTestCase {
+    func testLeftCoverRequiresActualParkedOverlap() {
+        let display = CGRect(x: -1470, y: 33, width: 1470, height: 923)
+        func overlap(_ x: CGFloat, _ y: CGFloat = 38) -> CGFloat {
+            WorldView.leftParkingOverlap(
+                CGRect(x: display.minX + x, y: y, width: 1000, height: 903), in: display
+            )
+        }
+        XCTAssertEqual(overlap(10), 0) // Native shadow in the margin
+        XCTAssertEqual(overlap(1469), 0) // Inactive workspace parked on the right
+        XCTAssertEqual(overlap(-1000), 0)
+        XCTAssertEqual(overlap(-999), 1)
+        XCTAssertEqual(overlap(-998.5), 2)
+        XCTAssertEqual(overlap(-999, 1000), 0) // Another monitor
+        XCTAssertEqual(overlap(-50), 0) // Mostly visible
+    }
+
     func testWallpaperEdgesYieldToClippedWindowsAndKeepNavigation() {
         let bounds = CGRect(x: -1440, y: 80, width: 1440, height: 900)
         let nav = ParkingEdgeNavigation(workspaceId: UUID(), target: .init(pid: 123, windowId: 456), hoverEnabled: true)

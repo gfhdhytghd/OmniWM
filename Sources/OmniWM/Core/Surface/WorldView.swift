@@ -187,7 +187,7 @@ struct WorldView {
                                                controller.isEnabled, !controller.isOverviewOpen(),
                                                let monitor = monitors.first(where: { $0.id == key.monitorId })
             {
-                min(5, controller.settings.gaps.resolved(for: monitor).outerGapLeft)
+                leftParkingOverlap(on: monitor)
             } else {
                 nil
             }
@@ -214,6 +214,27 @@ struct WorldView {
         masks.removeSubrange(kept...)
         protectVisibleWindows(&masks)
         return masks
+    }
+
+    // A gap is not evidence of a parked window. Painting it hides the
+    // native shadow even when the nearest window is wholly on screen.
+    private func leftParkingOverlap(on monitor: Monitor) -> CGFloat {
+        let manager = controller.workspaceManager
+        var width: CGFloat = 0
+        for workspace in manager.workspaces(on: monitor.id) {
+            for entry in manager.entries(in: workspace.id) where entry.hiddenState != nil {
+                guard let parked = controller.axManager.parkTargetFrame(for: entry.windowId),
+                      !manager.isWindowSuppressedByMacOS(entry.token) else { continue }
+                width = max(width, Self.leftParkingOverlap(parked, in: monitor.visibleFrame))
+            }
+        }
+        return min(width, controller.settings.gaps.resolved(for: monitor).outerGapLeft)
+    }
+
+    nonisolated static func leftParkingOverlap(_ parked: CGRect, in bounds: CGRect) -> CGFloat {
+        guard parked.minX < bounds.minX, parked.intersects(bounds),
+              parked.midX < bounds.minX else { return 0 }
+        return min(5, ceil(parked.maxX - bounds.minX))
     }
 
     // A wallpaper panel sits above both the app and its external border.
