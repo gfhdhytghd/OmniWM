@@ -7,6 +7,35 @@ import XCTest
 
 @MainActor
 final class WorkspaceSwipeSourceSnapshotTests: XCTestCase {
+    func testParkedWindowStripCannotBecomeASwipePreview() {
+        let target = CGSize(width: 1450, height: 903)
+        XCTAssertTrue(SwipeFrameQuality.isFragment(width: 1, height: 903, target: target))
+        XCTAssertTrue(SwipeFrameQuality.isFragment(width: 40, height: 903, target: target))
+        XCTAssertTrue(SwipeFrameQuality.isFragment(width: 1450, height: 32, target: target))
+        XCTAssertFalse(SwipeFrameQuality.isFragment(width: 1450, height: 903, target: target))
+        XCTAssertFalse(SwipeFrameQuality.isFragment(width: 2900, height: 1806, target: target))
+    }
+
+    func testBlankGrayWindowWithTranslucentTopAndBottomUsesSolidPlaceholder() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 2400,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 600, height: 400))
+        context.setFillColor(gray: 0.92, alpha: 1)
+        context.fill(CGRect(x: 0, y: 20, width: 600, height: 360))
+        for i in 0 ..< 20 {
+            context.setFillColor(gray: 0.5, alpha: CGFloat(i + 1) / 22)
+            for y in [i, 399 - i] {
+                context.fill(CGRect(x: 0, y: y, width: 600, height: 1))
+            }
+        }
+        XCTAssertTrue(SwipeFrameQuality.isBlank(try XCTUnwrap(context.makeImage())))
+        context.setFillColor(gray: 0.25, alpha: 1)
+        context.fill(CGRect(x: 40, y: 25, width: 300, height: 18))
+        XCTAssertFalse(SwipeFrameQuality.isBlank(try XCTUnwrap(context.makeImage())))
+    }
+
     func testRejectsWhiteBackingButKeepsLightWindowsWithContent() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 2400,

@@ -56,6 +56,15 @@ extension OverviewPreviewFrame {
 // Offscreen apps may publish a complete frame containing only their light backing color.
 // Check the interior so transparent corners and a soft shadow cannot mask that frame.
 enum SwipeFrameQuality {
+    static func isFragment(width: Int, height: Int, target: CGSize) -> Bool {
+        // Permit scale changes and modest layout differences, never stretch
+        // a parked strip into a full window.
+        guard width > 1, height > 1, target.width > 0, target.height > 0 else { return true }
+        let xScale = CGFloat(width) / target.width
+        let yScale = CGFloat(height) / target.height
+        return min(xScale, yScale) < 0.25 || max(xScale, yScale) > 2 * min(xScale, yScale)
+    }
+
     static func isBlank(width: Int, height: Int, stride: Int, bytes: UnsafeRawPointer) -> Bool {
         guard width >= 32, height >= 32, stride >= width * 4 else { return false }
         let pixels = bytes.assumingMemoryBound(to: UInt8.self)
@@ -67,14 +76,17 @@ enum SwipeFrameQuality {
             for column in 1 ... 46 {
                 let x = column * (width - 1) / 47
                 let p = pixels.advanced(by: y * stride + x * 4)
-                if p[3] <= 4 { continue }
+                // Premultiplied shadow pixels can look dark even on a blank
+                // backing. Ignore the translucent fringe, not opaque text.
+                let fringe = row <= 2 || row >= 29 || column <= 3 || column >= 44
+                if p[3] <= 4 || (fringe && p[3] < 250) { continue }
                 opaque = true
                 darkest = min(darkest, Int(p[0]), Int(p[1]), Int(p[2]))
                 brightest = max(brightest, Int(p[0]), Int(p[1]), Int(p[2]))
-                if darkest < 235 || brightest - darkest > 10 { return false }
+                if darkest < 225 || brightest - darkest > 10 { return false }
             }
         }
-        return !opaque || darkest >= 235
+        return !opaque || darkest >= 225
     }
 
     static func isBlank(_ image: CGImage) -> Bool {

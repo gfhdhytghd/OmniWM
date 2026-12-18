@@ -290,6 +290,9 @@ extension LayoutRefreshController {
             plan, observingRevealsWith: controller.axEventHandler, checkingSizesWith: controller.axManager
         )
         applyLayoutMutations(plan, controller: controller)
+        if plan.isActiveWorkspace {
+            controller.surfaceReconciler.protectMovingWindowsFromEdgeMasks()
+        }
         publishAcceptedLayoutSurfaces(plan, controller: controller)
         controller.niriLayoutHandler.followOverflowMessage(in: plan.workspaceId)
         controller.niriLayoutHandler.scheduleOverflowCheck()

@@ -470,6 +470,17 @@ extension SurfaceReconciler {
         }
     }
 
+    // Motion can bypass full scene derivation. Shrink existing covers immediately,
+    // then let a settled layout rebuild the margins and navigation targets.
+    func protectMovingWindowsFromEdgeMasks() {
+        guard let controller, appliedScene.parkingEdgeMasks.contains(where: { $0.wallpaperEdge }) else { return }
+        var masks = appliedScene.parkingEdgeMasks
+        WorldView(controller: controller).protectVisibleWindows(&masks)
+        guard masks != appliedScene.parkingEdgeMasks else { return }
+        parkingEdgeMaskManager.apply(masks)
+        appliedScene.parkingEdgeMasks = masks
+    }
+
     func reapplyParkingEdgeMasks() {
         parkingEdgeMaskManager.apply(appliedScene.parkingEdgeMasks)
     }

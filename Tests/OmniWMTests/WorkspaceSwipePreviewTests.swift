@@ -25,6 +25,8 @@ final class WorkspaceSwipePreviewTests: XCTestCase {
         XCTAssertNil(layerContent.layer.contents)
         let decorated = layerContent.decoratedLayer(radius: 16, focused: true, excludesBorder: false)
         XCTAssertEqual(layerContent.layer.backgroundColor, CGColor(gray: 0.96, alpha: 1))
+        XCTAssertEqual(layerContent.layer.frame, decorated.bounds)
+        XCTAssertEqual(layerContent.layer.contentsRect, CGRect(x: 0, y: 0, width: 1, height: 1))
         XCTAssertTrue(layerContent.layer.masksToBounds)
         XCTAssertEqual(layerContent.layer.cornerRadius, 16)
         XCTAssertEqual(layerContent.layer.borderWidth, 2)

@@ -86,6 +86,21 @@ struct DesiredParkingEdgeMask: Equatable {
     var wallpaperEdge = false
     var navigation: ParkingEdgeNavigation?
     var drawsMask = true
+
+    mutating func avoidWindow(_ rect: CGRect?) {
+        guard wallpaperEdge, key.side == .left || key.side == .right else { return }
+        let left = key.side == .left
+        let edge = left ? frame.minX : frame.maxX
+        var available: CGFloat = 0
+        if let rect, !rect.isEmpty {
+            let decorated = rect.insetBy(dx: -2, dy: -2)
+            guard decorated.intersects(frame) else { return }
+            available = floor(left ? decorated.minX - edge : edge - decorated.maxX)
+        }
+        wallpaperEdge = available >= 1
+        let width = max(1, available)
+        frame = CGRect(x: left ? edge : edge - width, y: frame.minY, width: width, height: frame.height)
+    }
 }
 
 struct ParkingEdgeNavigation: Equatable {

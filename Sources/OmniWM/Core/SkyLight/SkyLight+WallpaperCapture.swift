@@ -6,8 +6,11 @@ import Foundation
 
 extension SkyLight {
     func swipeWindowImage(_ id: Int) -> CGImage? {
+        // Parked windows can have just one visible column. Request the full
+        // backing, as in windowPictureDeferred, rather than the display crop.
+        let fullBacking: UInt32 = (1 << 11) | (1 << 15)
         guard var wid = UInt32(exactly: id), wid != 0, let capture = surfaces.captureWindowList,
-              let images = capture(getMainConnectionID(), &wid, 1, (1 << 11) | (1 << 9) | (1 << 19))?.takeRetainedValue()
+              let images = capture(getMainConnectionID(), &wid, 1, fullBacking)?.takeRetainedValue()
         else { return nil }
         return Self.firstCapturedImage(in: images)
     }

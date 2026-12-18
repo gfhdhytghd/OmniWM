@@ -191,29 +191,20 @@ struct WorldView {
             } else {
                 nil
             }
-            let coverRight = useHyprVWallpaper && key.side == .right &&
+            let coverRight = useHyprVWallpaper && controller.isEnabled && !controller.isOverviewOpen() && key.side == .right &&
                 manager.workspaces(on: key.monitorId).contains { workspace in
                     workspace.id != manager.activeWorkspaceOrFirst(on: key.monitorId)?.id &&
                         !manager.entries(in: workspace.id).isEmpty
                 }
             let coversLeft = leftCoverWidth.map { $0 >= masks[index].frame.width } ?? false
             guard masks[index].navigation != nil || coversLeft || coverRight else { continue }
-            if let leftCoverWidth, coversLeft {
-                // Keep cover geometry stable while window frames and navigation targets change.
-                masks[index].frame.size.width = leftCoverWidth
-                masks[index].wallpaperEdge = true
-            } else if coverRight {
+            if coversLeft || coverRight {
                 let frame = masks[index].frame
-                var width: CGFloat = 96
-                if let current = manager.activeWorkspaceOrFirst(on: key.monitorId) {
-                    for entry in manager.entries(in: current.id) where !manager.isWindowSuppressedByMacOS(entry.token) {
-                        guard let rect = cachedBorderFrame(for: entry) else { width = 4; break }
-                        if rect.minX < frame.maxX - 1 {
-                            width = min(width, max(4, frame.maxX - rect.maxX - 2))
-                        }
-                    }
-                }
-                masks[index].frame = CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
+                let width = leftCoverWidth ?? 96
+                masks[index].frame = CGRect(
+                    x: coverRight ? frame.maxX - width : frame.minX, y: frame.minY,
+                    width: width, height: frame.height
+                )
                 masks[index].wallpaperEdge = true
             }
             masks.swapAt(kept, index)
@@ -221,7 +212,24 @@ struct WorldView {
             kept += 1
         }
         masks.removeSubrange(kept...)
+        protectVisibleWindows(&masks)
         return masks
+    }
+
+    // A wallpaper panel sits above both the app and its external border.
+    // Only paint the unoccupied margin. Keep the transparent navigation hit area.
+    func protectVisibleWindows(_ masks: inout [DesiredParkingEdgeMask]) {
+        let manager = controller.workspaceManager
+        for index in masks.indices where masks[index].wallpaperEdge {
+            let key = masks[index].key
+            guard let current = manager.activeWorkspaceOrFirst(on: key.monitorId) else { continue }
+            for entry in manager.entries(in: current.id) where isManagedWindowDisplayable(entry) {
+                masks[index].avoidWindow(cachedBorderFrame(for: entry))
+                if !masks[index].wallpaperEdge { break }
+            }
+        }
+        // Do not leave an invisible input panel over an app without a navigation target.
+        masks.removeAll { !$0.wallpaperEdge && !$0.drawsMask && $0.navigation == nil }
     }
 
     private func navigableParkingEdgeMasks() -> [DesiredParkingEdgeMask] {

@@ -48,7 +48,11 @@ extension WorkspaceSwipePreview {
             layer.masksToBounds = true
             layer.cornerRadius = radius
             layer.cornerCurve = .continuous
-            if layer.contents == nil { layer.backgroundColor = CGColor(gray: 0.96, alpha: 1) }
+            if layer.contents == nil {
+                // Fill the full window independently of any snapshot insets.
+                layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                layer.backgroundColor = CGColor(gray: 0.96, alpha: 1)
+            }
             if !excludesBorder {
                 layer.borderWidth = 2
                 layer.borderColor = focused
@@ -155,7 +159,9 @@ extension WorkspaceSwipePreview {
             let preview = frames[item.handle]
             // Keep the layer in stacking order so a late stream frame can fill it.
             var fallbackImage = preview == nil ? SkyLight.shared.swipeWindowImage(item.token.windowId) : nil
-            if HyprVEnabled(), let image = fallbackImage, SwipeFrameQuality.isBlank(image) {
+            if HyprVEnabled(), let image = fallbackImage,
+               SwipeFrameQuality.isFragment(width: image.width, height: image.height, target: item.frame.size)
+                || SwipeFrameQuality.isBlank(image) {
                 fallbackImage = nil
             }
             let content = Content(

@@ -6,6 +6,43 @@ import AppKit
 import XCTest
 
 final class ParkingEdgeMaskTests: XCTestCase {
+    func testWallpaperEdgesYieldToClippedWindowsAndKeepNavigation() {
+        let bounds = CGRect(x: -1440, y: 80, width: 1440, height: 900)
+        let nav = ParkingEdgeNavigation(workspaceId: UUID(), target: .init(pid: 123, windowId: 456), hoverEnabled: true)
+        for side in [ParkingEdgeMaskKey.Side.left, .right] {
+            let left = side == .left
+            let initial: CGFloat = left ? 5 : 96
+            var mask = DesiredParkingEdgeMask(
+                key: .init(monitorId: .init(displayId: 91), side: side),
+                frame: CGRect(x: left ? bounds.minX : -initial, y: 80, width: initial, height: 900),
+                wallpaperEdge: true, navigation: nav, drawsMask: false
+            )
+            mask.avoidWindow(CGRect(x: -1200, y: 100, width: 500, height: 700))
+            XCTAssertEqual(mask.frame.width, initial)
+            mask.avoidWindow(CGRect(x: left ? -1435 : -505, y: 100, width: 500, height: 700))
+            XCTAssertEqual(mask.frame.width, 3)
+            XCTAssertTrue(mask.wallpaperEdge)
+            mask.avoidWindow(CGRect(x: left ? -1500 : -450, y: 100, width: 500, height: 700))
+            XCTAssertFalse(mask.wallpaperEdge)
+            XCTAssertFalse(mask.drawsMask)
+            XCTAssertEqual(mask.frame, side.frame(in: bounds))
+            XCTAssertEqual(mask.navigation, nav)
+        }
+    }
+
+    func testWallpaperEdgeYieldsToBorderAloneAndUnknownFrame() {
+        let mask = DesiredParkingEdgeMask(
+            key: .init(monitorId: .init(displayId: 91), side: .left),
+            frame: CGRect(x: 0, y: 0, width: 5, height: 900), wallpaperEdge: true, drawsMask: false
+        )
+        var edge = mask
+        edge.avoidWindow(CGRect(x: 2, y: 10, width: 900, height: 800))
+        XCTAssertFalse(edge.wallpaperEdge)
+        edge = mask
+        edge.avoidWindow(nil)
+        XCTAssertFalse(edge.wallpaperEdge)
+    }
+
     @MainActor
     func testResizingRightEdgeReusesWallpaperStrip() throws {
         let key = ParkingEdgeMaskKey(monitorId: .init(displayId: 91), side: .right)
