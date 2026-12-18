@@ -1,6 +1,29 @@
 --- a/src/border.c
 +++ b/src/border.c
-@@ -303,2 +303,26 @@
+@@ -21,2 +21,16 @@
+   border->context = NULL;
++}
++
++// OmniWM parks windows with one point still on the display. Keep the
++// external stroke off that sliver, including on secondary displays.
++static bool border_parked(CGRect bounds) {
++  CGDirectDisplayID displays[16];
++  uint32_t count = 0;
++  if (CGGetDisplaysWithRect(bounds, 16, displays, &count) != kCGErrorSuccess)
++    return false;
++  for (uint32_t i = 0; i < count; i++) {
++    CGRect visible = CGRectIntersection(bounds, CGDisplayBounds(displays[i]));
++    if (visible.size.width > 1 && visible.size.height > 1) return false;
++  }
++  return true;
+ }
+@@ -38,3 +52,4 @@
+   border->target_bounds = window_frame;
+-  border->too_small = border_check_too_small(border, window_frame);
++  border->too_small = border_check_too_small(border, window_frame)
++                      || (!border->is_proxy && border_parked(window_frame));
+   if (border->too_small) {
+@@ -303,2 +318,26 @@
    });
 +}
 +
@@ -27,7 +50,7 @@
 +  border_draw(border, frame, settings);
 +  return true;
  }
-@@ -306,31 +330,24 @@
+@@ -306,31 +345,27 @@
  void border_move(struct border* border) {
 +  struct settings* settings = border_get_settings(border);
    pthread_mutex_lock(&border->mutex);
@@ -40,7 +63,10 @@
 +    CGFloat pad = settings->border_width + BORDER_PADDING;
 +    CGPoint pos = CGPointMake(bounds.origin.x - pad, bounds.origin.y - pad);
 +    // Resize and move notifications can arrive in either order during a layout change.
-+    if (!CGSizeEqualToSize(bounds.size, border->drawing_bounds.size)) {
++    if (border_parked(bounds)) {
++      border->too_small = true;
++      border_hide(border);
++    } else if (!CGSizeEqualToSize(bounds.size, border->drawing_bounds.size)) {
 +      if (!border_resize_in_place(border, settings, bounds, pos, pad))
 +        border_update_internal(border, settings);
 +    } else if (!CGPointEqualToPoint(pos, border->origin)) {

@@ -106,6 +106,7 @@ final class LayoutDiffExecutor {
             preparation.frameUpdates,
             isAnimationTick: plan.isAnimationTick,
             isInteractiveResize: plan.isInteractiveResize,
+            workspace: plan.workspaceId,
             controller: controller
         )
         refreshController.applyWorkspaceMonitorRelocationFrameUpdates(
@@ -120,10 +121,34 @@ final class LayoutDiffExecutor {
         _ frameUpdates: [AXFrameApplicationTarget],
         isAnimationTick: Bool,
         isInteractiveResize: Bool = false,
+        workspace: WorkspaceDescriptor.ID? = nil,
         controller: WMController
     ) {
         guard !frameUpdates.isEmpty else { return }
         let axManager = controller.axManager
+        if !isInteractiveResize, let workspace,
+           controller.niriLayoutHandler.hasPendingLanding(in: workspace),
+           controller.workspaceManager.animationDriver.hasMotion(in: workspace),
+           !controller.workspaceManager.animationDriver.hasGesture(in: workspace) {
+            // Discrete focus refreshes can precede the first display tick.
+            // A verified, unchanged size must not become a pending resize that
+            // every following position update would inherit.
+            let moves = frameUpdates.map { update in
+                guard update.components == .all, update.widthPresetGeneration == .none,
+                      !axManager.frameLedger.forceApplyWindowIds.contains(update.windowId),
+                      axManager.skyLightLivePosition(for: update.windowId) == nil,
+                      axManager.animationFrameComponents(for: update.windowId, targetFrame: update.frame) == .position
+                else { return update }
+                return AXFrameApplicationTarget(
+                    pid: update.pid, window: update.expectedWindow, frame: update.frame, components: .position,
+                    allowsPostConfirmationReversion: update.allowsPostConfirmationReversion
+                )
+            }
+            if moves.allSatisfy({ $0.components == .position }) {
+                axManager.applyFramesParallel(moves, verify: false, alignScroll: true)
+                return
+            }
+        }
         if !isAnimationTick {
             for update in frameUpdates where axManager.skyLightLivePosition(for: update.windowId) != nil {
                 axManager.forceApplyNextFrame(for: update.windowId)

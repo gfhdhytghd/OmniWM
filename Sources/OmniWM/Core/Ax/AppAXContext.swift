@@ -28,6 +28,7 @@ final class AppAXContext {
         thread
     }
 
+    var scrollWriteTiming = ScrollWriteTiming()
     let frameDelivery = AppAXFrameDelivery()
     private var retryRaiseQueue: DispatchQueue?
     private var pendingRetryRaise: PendingRetryRaise?

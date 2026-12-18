@@ -13,14 +13,13 @@ extension AXManager {
     func applyFramesParallel(
         _ frames: [AXFrameApplicationTarget],
         terminalObserver: FrameApplicationTerminalObserver? = nil,
-        verify: Bool = true
+        verify: Bool = true,
+        alignScroll: Bool = false
     ) {
         let writable = framesAllowedToWrite(frames)
         guard !writable.isEmpty else { return }
-        applyWritableFramesParallel(
-            writable,
-            terminalObserver: terminalObserver,
-            verify: verify
+        enqueueFrameApplications(
+            writable, isRetry: false, verify: verify, terminalObserver: terminalObserver, alignScroll: alignScroll
         )
     }
 

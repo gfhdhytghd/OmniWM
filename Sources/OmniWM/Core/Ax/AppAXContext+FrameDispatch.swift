@@ -6,6 +6,22 @@ import ApplicationServices
 import Dispatch
 import Foundation
 
+// A position write runs on each application's own AX thread. Start slower
+// clients first so their windows reach the compositor closer to the same time.
+struct ScrollWriteTiming {
+    private(set) var estimate: UInt64 = 0
+
+    mutating func observe(_ elapsed: UInt64) {
+        let sample = min(elapsed, 10_000_000)
+        estimate = estimate == 0 ? sample : (estimate * 3 + sample) / 4
+    }
+
+    func delay(relativeTo slowest: UInt64) -> Int {
+        guard estimate > 0, slowest > estimate + 1_000_000 else { return 0 }
+        return Int(min(6_000_000, slowest - estimate - 500_000))
+    }
+}
+
 extension AppAXContext {
     func unsuppressFrameWrites(for windowIds: [Int]) {
         guard !windowIds.isEmpty else { return }
@@ -23,6 +39,7 @@ extension AppAXContext {
 
     func setFramesBatch(
         _ frames: [AXFrameApplicationRequest],
+        scrollDelay: Int = 0,
         completion: @escaping @MainActor ([AXFrameApplyResult]) -> Void
     ) {
         guard let thread = axThread else {
@@ -37,7 +54,18 @@ extension AppAXContext {
         for delivery in outcome.deliveries {
             delivery.deliver()
         }
-        if let drain = outcome.drain {
+        guard let drain = outcome.drain else { return }
+        guard scrollDelay > 0, drain.items.count == 1, let item = drain.items.first,
+              !item.request.verify, item.request.components == .position else {
+            scheduleFrameDrain(drain, on: thread)
+            return
+        }
+        // Reserve the mailbox first. Newer writes and cancellation still use
+        // its normal generation checks. Never block either run loop.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(scrollDelay)) { [weak self] in
+            guard let self, let thread = axThread,
+                  frameDelivery.inFlightFrameWrite(for: item.request.windowId)?.requestId == item.request.requestId
+            else { return }
             scheduleFrameDrain(drain, on: thread)
         }
     }
@@ -95,9 +123,16 @@ extension AppAXContext {
 
         let batchJob = appThread.runInLoopAsync(autoCheckCancelled: false) { [self, execution] job in
             AppAXContextRuntimeMetrics.shared.noteOrdinaryStarted(drain.items)
+            let start = DispatchTime.now().uptimeNanoseconds
             let results = execution.execute(drain, job: job)
+            let elapsed = DispatchTime.now().uptimeNanoseconds &- start
             scheduleOnMainRunLoop { [weak self] in
                 guard let self else { return }
+                if drain.items.count == 1, let item = drain.items.first,
+                   !item.request.verify, item.request.components == .position,
+                   let result = results.first, result.didAttemptWrite, result.writeResult.failureReason == nil {
+                    scrollWriteTiming.observe(elapsed)
+                }
                 let outcome = frameDelivery.finishFrames(batchId: batchId, drainId: drain.id, results: results)
                 for delivery in outcome.deliveries {
                     delivery.deliver()

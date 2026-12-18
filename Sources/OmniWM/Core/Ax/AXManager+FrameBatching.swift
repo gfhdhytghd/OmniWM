@@ -10,6 +10,7 @@ import Foundation
 #endif
 
 struct AXFrameBatchOptions {
+    let alignScroll: Bool
     let isRetry: Bool
     let verify: Bool
     let terminalObserver: AXFrameApplicationTerminalObserver?
@@ -34,12 +35,14 @@ extension AXManager {
         isRetry: Bool,
         verify: Bool = true,
         terminalObserver: FrameApplicationTerminalObserver? = nil,
-        parentTraceRequestId: UInt64 = 0
+        parentTraceRequestId: UInt64 = 0,
+        alignScroll: Bool = false
     ) {
         frameBatchBuffer.withBuffer(targetCount: frames.count) { framesByPid in
             enqueueFrameApplicationsUsingBuffer(
                 frames,
                 options: AXFrameBatchOptions(
+                    alignScroll: alignScroll,
                     isRetry: isRetry,
                     verify: verify,
                     terminalObserver: terminalObserver,
@@ -116,14 +119,22 @@ extension AXManager {
             framesByPid[pid, default: []].append(request)
         }
 
-        dispatchFrameApplications(framesByPid)
+        dispatchFrameApplications(framesByPid, alignScroll: options.alignScroll)
 
         for delivery in deferredDeliveries {
             delivery.deliver()
         }
     }
 
-    private func dispatchFrameApplications(_ framesByPid: [pid_t: [AXFrameApplicationRequest]]) {
+    private func dispatchFrameApplications(_ framesByPid: [pid_t: [AXFrameApplicationRequest]], alignScroll: Bool) {
+        var slowest: UInt64 = 0
+        if alignScroll && framesByPid.count > 1 {
+            for (pid, batch) in framesByPid where batch.count == 1 {
+                guard let move = batch.first, move.components == .position, !move.verify,
+                      let context = AppAXContextRegistry.contexts[pid] else { continue }
+                slowest = max(slowest, context.scrollWriteTiming.estimate)
+            }
+        }
         for (pid, appFrames) in framesByPid where !appFrames.isEmpty {
             #if OMNIWM_SCRIPT_ARC_AUDIT
                 if script_arc_placement_frame_mailbox(UInt32(appFrames.count), false) { continue }
@@ -151,7 +162,7 @@ extension AXManager {
                 continue
             }
             noteBorderFrameWrites(appFrames, pid: pid)
-            context.setFramesBatch(appFrames) { [weak self] results in
+            context.setFramesBatch(appFrames, scrollDelay: context.scrollWriteTiming.delay(relativeTo: slowest)) { [weak self] results in
                 self?.handleFrameApplyResults(results)
             }
         }

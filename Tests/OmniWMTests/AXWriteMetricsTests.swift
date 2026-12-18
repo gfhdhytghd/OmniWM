@@ -172,3 +172,24 @@ final class AXWriteMetricsTests: XCTestCase {
         }
     }
 }
+
+extension AXWriteMetricsTests {
+    func testScrollTimingDoesNotDelayUnknownOrSimilarClients() {
+        var timing = ScrollWriteTiming()
+        XCTAssertEqual(timing.delay(relativeTo: 8_000_000), 0)
+        timing.observe(2_000_000)
+        XCTAssertEqual(timing.delay(relativeTo: 0), 0)
+        XCTAssertEqual(timing.delay(relativeTo: 2_900_000), 0)
+        XCTAssertEqual(timing.delay(relativeTo: 7_000_000), 4_500_000)
+        XCTAssertEqual(timing.delay(relativeTo: 60_000_000), 6_000_000)
+    }
+
+    func testScrollTimingLimitsOutliersAndAdapts() {
+        var timing = ScrollWriteTiming()
+        timing.observe(2_000_000)
+        timing.observe(60_000_000)
+        XCTAssertEqual(timing.estimate, 4_000_000)
+        for _ in 0 ..< 20 { timing.observe(1_000_000) }
+        XCTAssertLessThan(timing.estimate, 1_020_000)
+    }
+}

@@ -232,3 +232,29 @@ final class AppAXRetryRaiseSuppressionTests: XCTestCase {
         }
     }
 }
+
+extension AppAXRetryRaiseSuppressionTests {
+    func testSettledFrameSupersedesDelayedScrollWithoutReplayingOldPosition() async throws {
+        let (worker, window) = try await makeBoundContext(pid: 831_014, windowId: 831_114)
+        defer { worker.destroy() }
+        let superseded = expectation(description: "Old position retired")
+        let landed = expectation(description: "Final position delivered")
+        func request(_ id: Int) -> AXFrameApplicationRequest {
+            AXFrameApplicationRequest(
+                requestId: AXFrameRequestId(id), pid: worker.pid, windowId: window.windowId,
+                expectedWindow: window, frame: CGRect(x: 20 * id, y: 0, width: 640, height: 480),
+                currentFrameHint: nil, components: .position, verify: id == 2
+            )
+        }
+        worker.setFramesBatch([request(1)], scrollDelay: 6_000_000) { results in
+            XCTAssertEqual(results.first?.didAttemptWrite, false)
+            superseded.fulfill()
+        }
+        worker.setFramesBatch([request(2)]) { results in
+            XCTAssertEqual(results.first?.didAttemptWrite, true)
+            landed.fulfill()
+        }
+        await fulfillment(of: [superseded, landed], timeout: failureBound, enforceOrder: true)
+        XCTAssertFalse(worker.frameDelivery.hasOutstandingFrameWrite(for: window.windowId))
+    }
+}
