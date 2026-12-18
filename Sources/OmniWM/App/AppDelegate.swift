@@ -50,6 +50,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     var welcomeWindowController = WelcomeWindowController.shared
+    private var hyprVMenuStrip: HyprVMenuStrip?
     private var statusBarController: StatusBarController?
     private var ipcServer: IPCServerLifecycle?
     private var cliManager: AppCLIManager?
@@ -86,6 +87,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_: Notification) {
         settingsConfigNoticeController = nil
+        hyprVMenuStrip?.stop()
         statusBarController?.cleanup()
         if let controller = AppDelegate.sharedBootstrap?.controller {
             controller.stopConfigScript()
@@ -286,6 +288,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         observeSettings(settings, controller: controller)
         statusBarController?.setup()
+        if HyprVEnabled() { hyprVMenuStrip = HyprVMenuStrip(controller: controller) }
         startIPC(settings: settings, controller: controller)
         updateCoordinator.startAutomaticChecks(alongside: controller.checkCommunityUpdates(runtimeState:))
 

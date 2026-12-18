@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import AppKit
+
+struct HyprVStripLayout {
+    let area: CGRect
+    let count: Int
+    let expanded: Bool
+
+    static func area(screen: CGRect, visible: CGRect, left: CGRect?) -> CGRect? {
+        let height = screen.maxY - visible.maxY
+        guard height >= 20, height <= 48 else { return nil }
+        let start = screen.minX + 44
+        let end = left?.maxX ?? screen.midX
+        guard end - start >= 340 else { return nil }
+        return CGRect(x: start, y: visible.maxY, width: floor(end - start), height: height)
+    }
+
+    var step: CGFloat { min(28, (area.width - 68) / CGFloat(max(1, count))) }
+    func highlight(_ index: Int, digits: Int) -> CGRect {
+        let slot = cell(index)
+        let diameter = min(23, slot.height - 4, step - 2)
+        let width = digits <= 2 ? diameter : step
+        return CGRect(x: slot.midX - width / 2, y: slot.midY - diameter / 2, width: width, height: diameter)
+    }
+    // SF's narrow 1 carries less ink than its neighbor. Balance the
+    // pair by one Retina pixel without moving the selection or hit area.
+    static func opticalOffset(_ label: String) -> CGFloat {
+        guard label.count == 2, label != "11" else { return 0 }
+        if label.first == "1" { return -0.5 }
+        if label.last == "1" { return 0.5 }
+        return 0
+    }
+    var frame: CGRect {
+        expanded ? CGRect(x: area.maxX - 54, y: area.minY, width: 54, height: area.height) : area
+    }
+    var dots: CGRect {
+        let height = min(21, area.height - 5)
+        return CGRect(x: expanded ? 5 : 14 + CGFloat(count) * step, y: (area.height - height) / 2,
+                      width: 42, height: height)
+    }
+    func cell(_ index: Int) -> CGRect {
+        CGRect(x: 5 + CGFloat(index) * step, y: 0, width: step, height: area.height)
+    }
+}
+
+private final class StripView: NSView {
+    var layoutInfo: HyprVStripLayout?
+    var items: [String] = []
+    var active = ""
+    var occupied: Set<String> = []
+    var onToggle: (() -> Void)?
+    var onSelect: ((String) -> Void)?
+    private var hover: Int? {
+        didSet { if oldValue != hover { needsDisplay = true } }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for tracking in trackingAreas { removeTrackingArea(tracking) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
+            .mouseEnteredAndExited, .mouseMoved], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { hover = nil }
+    override func mouseMoved(with event: NSEvent) {
+        guard let info = layoutInfo else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if info.dots.insetBy(dx: -3, dy: -6).contains(point) {
+            hover = nil
+            onToggle?()
+        } else {
+            hover = info.expanded ? nil : items.indices.first { info.cell($0).contains(point) }
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let info = layoutInfo else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if info.expanded || info.dots.insetBy(dx: -3, dy: -6).contains(point) {
+            onToggle?()
+        } else if let index = items.indices.first(where: { info.cell($0).contains(point) }) {
+            onSelect?(items[index])
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let info = layoutInfo else { return }
+        if !info.expanded {
+            NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.17, alpha: 0.36).setFill()
+            bounds.fill()
+            for (i, label) in items.enumerated() {
+                let cell = info.cell(i)
+                let selected = label == active
+                if selected || hover == i {
+                    let box = info.highlight(i, digits: label.count)
+                    NSColor.white.withAlphaComponent(selected ? 0.93 : 0.17).setFill()
+                    NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
+                }
+                let color = selected ? NSColor(calibratedWhite: 0.14, alpha: 1)
+                    : NSColor.white.withAlphaComponent(occupied.contains(label) ? 1 : 0.60)
+                let text = NSAttributedString(string: label, attributes: [
+                    .font: NSFont.systemFont(ofSize: label.count > 2 ? 11 : 13, weight: .semibold),
+                    .foregroundColor: color
+                ])
+                let size = text.size()
+                let x = cell.midX - size.width / 2 + HyprVStripLayout.opticalOffset(label)
+                text.draw(at: CGPoint(x: x, y: cell.midY - size.height / 2))
+            }
+        }
+        let box = info.dots
+        let shape = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
+        NSColor.black.withAlphaComponent(info.expanded ? 0.46 : 0.12).setFill()
+        shape.fill()
+        NSColor.white.withAlphaComponent(0.65).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+        NSColor.white.setFill()
+        for dx in [-9.0, 0, 9.0] {
+            NSBezierPath(ovalIn: CGRect(x: box.midX + dx - 1.7, y: box.midY - 1.7, width: 3.4, height: 3.4)).fill()
+        }
+    }
+}
+
+@MainActor
+final class HyprVMenuStrip {
+    private weak var controller: WMController?
+    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+    private let background = NSVisualEffectView()
+    private let strip = StripView()
+    private var timer: Timer?
+    private var expanded = false
+    private var lastInside: TimeInterval = 0
+    private var menuPID: pid_t?
+    private var menuEnd: CGFloat?
+    private var measurement: Task<Void, Never>?
+
+    init(controller: WMController) {
+        self.controller = controller
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.acceptsMouseMovedEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        let root = NSView()
+        panel.contentView = root
+        background.material = .hudWindow
+        background.state = .active
+        background.blendingMode = .behindWindow
+        root.addSubview(background)
+        root.addSubview(strip)
+        strip.onToggle = { [weak self] in
+            guard let self else { return }
+            expanded.toggle()
+            lastInside = ProcessInfo.processInfo.systemUptime
+            refresh()
+        }
+        strip.onSelect = { [weak controller] name in
+            guard let controller, let id = controller.workspaceManager.workspaceId(named: name) else { return }
+            controller.noteUserAction()
+            controller.focusWorkspaceFromBar(id: id)
+        }
+        let tick = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        tick.tolerance = 0.025
+        timer = tick
+        RunLoop.main.add(tick, forMode: .common)
+        refresh()
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        measurement?.cancel()
+        panel.orderOut(nil)
+    }
+
+    private func refresh() {
+        guard let controller, controller.isEnabled, !controller.isLockScreenActive, !controller.isOverviewOpen(),
+              let screen = NSScreen.screens.first, let display = screen.displayId,
+              let area = HyprVStripLayout.area(screen: screen.frame, visible: screen.visibleFrame,
+                                              left: screen.auxiliaryTopLeftArea)
+        else {
+            expanded = false
+            if panel.isVisible { panel.orderOut(nil) }
+            return
+        }
+        let manager = controller.workspaceManager
+        let monitor = Monitor.ID(displayId: display)
+        guard let active = manager.activeWorkspace(on: monitor) else { panel.orderOut(nil); return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if expanded {
+            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if area.insetBy(dx: -3, dy: -2).contains(NSEvent.mouseLocation) || NSEvent.pressedMouseButtons != 0 {
+                lastInside = now
+            } else if now - lastInside > 0.28 {
+                let bar = CGRect(x: screen.frame.minX, y: area.minY, width: screen.frame.width, height: area.height)
+                if let pid, HiddenBarMenuGuard.isAnyMenuOpen(
+                    menuOwnerPIDs: [pid], menuBarFrames: [ScreenCoordinateSpace.toWindowServer(rect: bar)]
+                ) == true {
+                    lastInside = now
+                } else {
+                    expanded = false
+                }
+            }
+            if expanded, let pid, pid != menuPID {
+                measureMenu(pid)
+            }
+        }
+        if !expanded {
+            menuPID = nil
+            menuEnd = nil
+            measurement?.cancel()
+            measurement = nil
+        }
+        let workspaces = manager.workspaces(on: monitor)
+        let info = HyprVStripLayout(area: area, count: workspaces.count, expanded: expanded)
+        // When an app fills the notch shoulder, leave every native menu clickable.
+        guard !workspaces.isEmpty, info.step >= 22,
+              !expanded || (menuEnd ?? .infinity) <= info.frame.minX
+        else {
+            if panel.isVisible { panel.orderOut(nil) }
+            return
+        }
+        let labels = workspaces.map(\.name)
+        let occupied = Set(workspaces.filter { manager.windowCount(in: $0.id) > 0 }.map(\.name))
+        if panel.frame != info.frame || strip.layoutInfo?.expanded != expanded ||
+            strip.items != labels || strip.active != active.name || strip.occupied != occupied {
+            strip.layoutInfo = info
+            strip.items = labels
+            strip.active = active.name
+            strip.occupied = occupied
+            background.isHidden = expanded
+            panel.setFrame(info.frame, display: false)
+            background.frame = CGRect(origin: .zero, size: info.frame.size)
+            strip.frame = background.frame
+            strip.needsDisplay = true
+        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    private func measureMenu(_ pid: pid_t) {
+        menuPID = pid
+        menuEnd = nil
+        measurement?.cancel()
+        measurement = Task { [weak self] in
+            let end = await Task.detached(priority: .userInitiated) { Self.rightEdge(pid) }.value
+            guard !Task.isCancelled, let self, self.menuPID == pid else { return }
+            self.menuEnd = end
+            self.refresh()
+        }
+    }
+
+    nonisolated private static func rightEdge(_ pid: pid_t) -> CGFloat? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.10)
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var result: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
+            return result
+        }
+        guard let bar = attribute(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID(),
+              let items = attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
+              let last = items.last, let position = attribute(last, kAXPositionAttribute),
+              let size = attribute(last, kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+        else { return nil }
+        var point = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 0 else { return nil }
+        return point.x + extent.width
+    }
+}
