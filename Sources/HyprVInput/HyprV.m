@@ -182,8 +182,10 @@ static void action(NSString *key) {
     }
     if ([@[ @"hub", @"term", @"calendar" ] containsObject:key])
         toggle(key);
-    else if ([key isEqual:@"overview"])
+    else if ([key isEqual:@"overview"]) {
+        if (dragHandler) dragHandler(0, 10, 0, 0, false);
         run(@"/usr/bin/open", @[ @"/System/Applications/Mission Control.app" ]);
+    }
     else if ([key isEqual:@"battery"]) {
         run(path(@"mode"), @[ @"battery" ]);
     } else if ([key isEqual:@"access"])

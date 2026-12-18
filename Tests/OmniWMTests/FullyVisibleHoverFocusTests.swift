@@ -125,6 +125,28 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
         }
     }
 
+    func testHoverLandingKeepsFocusDeferredWithoutSlowingTheViewportSpring() throws {
+        try withFixture(hyprVEnabled: true) { fixture in
+            let controller = fixture.controller
+            let handler = controller.niriLayoutHandler
+            controller.motionPolicy.animationsEnabled = true
+            controller.layoutRefreshController.displayLinkActivationForTests = { _ in true }
+            controller.workspaceManager.withNiriViewportState(for: fixture.workspaceId) { state in
+                state.animateToOffset(state.viewOffset + 300, motion: .enabled, scale: 2)
+            }
+            defer { handler.cancelLanding() }
+
+            XCTAssertTrue(handler.deferWhileScrolling(fixture.target, in: fixture.workspaceId, origin: .focusFollowsMouse))
+            XCTAssertTrue(handler.hasPendingHoverLanding(for: fixture.target.token))
+            XCTAssertFalse(handler.shouldPaceLanding(in: fixture.workspaceId))
+            XCTAssertTrue(fixture.recorder.tokens.isEmpty)
+
+            XCTAssertTrue(handler.deferWhileScrolling(fixture.target, in: fixture.workspaceId, origin: .pointerHover))
+            XCTAssertTrue(handler.shouldPaceLanding(in: fixture.workspaceId))
+            XCTAssertTrue(fixture.recorder.tokens.isEmpty)
+        }
+    }
+
     func testUsesTargetWorkspaceMonitorWithNegativeOrigin() throws {
         let origin = CGPoint(x: -1_000, y: -800)
         for exactId in [false, true] {
@@ -440,6 +462,7 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
 
     private func withFixture(
         origin: CGPoint = .zero,
+        hyprVEnabled: Bool = false,
         _ body: (Fixture) throws -> Void
     ) throws {
         let recorder = FocusRecorder()
@@ -483,7 +506,12 @@ final class FullyVisibleHoverFocusTests: XCTestCase {
         let workspaceId = try XCTUnwrap(manager.workspaceId(for: "1", createIfMissing: true))
         _ = manager.focusWorkspace(named: "1")
         controller.setFocusFollowsMouse(true)
-        controller.niriLayoutHandler.enableNiriLayout()
+        if hyprVEnabled {
+            controller.niriEngine = NiriLayoutEngine(isHyprVEnabled: { true })
+            controller.niriLayoutHandler.syncMonitorsToNiriEngine()
+        } else {
+            controller.niriLayoutHandler.enableNiriLayout()
+        }
         let engine = try XCTUnwrap(controller.niriEngine)
         var nodes: [NiriWindow] = []
         for index in 0 ..< 2 {

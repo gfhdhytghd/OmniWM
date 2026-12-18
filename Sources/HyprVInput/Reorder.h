@@ -82,8 +82,12 @@ void HyprVVerifyOrder(const char *request) {
     NSUInteger ticket = ++generation;
     if (!request) return;
     NSString *key = @(request);
-    later(.018, ^{
-        if (ticket != generation) return;
-        dispatch_async(queue, ^{ @autoreleasepool { raiseWithoutFocus(key); } });
-    });
+    // Native activation may reorder windows again after the first click.
+    // Re-read actual ranks on each pass. A settled order costs no AX calls.
+    for (NSNumber *delay in @[@0, @0.085, @0.22]) {
+        later(delay.doubleValue, ^{
+            if (ticket != generation) return;
+            dispatch_async(queue, ^{ @autoreleasepool { raiseWithoutFocus(key); } });
+        });
+    }
 }

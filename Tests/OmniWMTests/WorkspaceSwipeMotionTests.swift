@@ -5,6 +5,22 @@
 import XCTest
 
 final class WorkspaceSwipeMotionTests: XCTestCase {
+    func testWindowTransferSlideHasBoundedHyprVTimingAndCanBeInterrupted() {
+        let motion = WorkspaceSwipeMotion(cumulativeUnits: 0, timestamp: 1)
+        motion.animateTransfer(startTime: 1)
+        XCTAssertEqual(motion.progress(at: 1), 0)
+        XCTAssertGreaterThan(motion.progress(at: 1.4), 0.8)
+        XCTAssertLessThan(motion.progress(at: 1.4), 1)
+        XCTAssertFalse(motion.isComplete(at: 1.79))
+        XCTAssertTrue(motion.isComplete(at: 1.81))
+        XCTAssertEqual(motion.progress(at: 1.81), 1)
+        XCTAssertFalse(motion.update(cumulativeUnits: 30, timestamp: 1.2))
+        let midway = motion.progress(at: 1.25)
+        XCTAssertTrue(motion.catchMotion(cumulativeUnits: 5, timestamp: 1.25, animationTime: 1.25))
+        XCTAssertEqual(motion.progress(at: 1.26), midway)
+        XCTAssertNil(motion.target)
+    }
+
     func testRecognitionMovementCommitsSingleFrameFlickWithoutProgressJump() {
         let frameInterval = 1.0 / 128
         let recognitionTime = 1 + frameInterval

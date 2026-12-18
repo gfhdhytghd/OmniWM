@@ -63,7 +63,7 @@ extension NiriLayoutHandler {
         let animsStart = scrollTrace ? CACurrentMediaTime() : 0
         let windowAxes = engine.advanceWindowAnimations(in: wsId, at: targetTime)
         let columnAnimationsRunning = engine.tickAllColumnAnimations(in: wsId, at: targetTime)
-        if hasPendingLanding(in: wsId), windowAxes.isEmpty, !columnAnimationsRunning {
+        if shouldPaceLanding(in: wsId), windowAxes.isEmpty, !columnAnimationsRunning {
             controller.workspaceManager.animationDriver.paceFocusSpring(in: wsId, at: targetTime)
         }
         let viewportTick = controller.workspaceManager.animationDriver.tickResult(in: wsId, at: targetTime)
@@ -102,8 +102,17 @@ extension NiriLayoutHandler {
                 activeWorkspaceIds: activeWorkspaceIds(controller: controller)
             )
             controller.layoutRefreshController.stopScrollAnimation(for: displayId)
-            finishLanding(in: wsId)
-            controller.mouseEventHandler.handleNiriAnimationsSettled(in: wsId)
+            if shouldPaceLanding(in: wsId) {
+                finishLanding(in: wsId)
+                controller.mouseEventHandler.state.deferredHoverWorkspace = nil
+                controller.mouseEventHandler.handleNiriAnimationsSettled(in: wsId)
+            } else {
+                controller.mouseEventHandler.handleNiriAnimationsSettled(in: wsId)
+                controller.mouseEventHandler.resumeHoverAfterScroll(in: wsId)
+                if !hasScrollAnimation(for: wsId) {
+                    finishLanding(in: wsId)
+                }
+            }
         }
     }
 

@@ -94,7 +94,9 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         tracking = pendingAxis = NO;
         tiled = NO;
         w = nil;
-        target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer);
+        target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent);
+        if (!target)
+            target = (CGWindowID)CGEventGetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer);
         managedDragElement = nil;
         int mode = target ? dragHandler(target, 0, p.x, p.y, resize) : -1;
         if (mode == 2) {
@@ -126,6 +128,11 @@ static CGEventRef mouse(CGEventTapProxy proxy, CGEventType type, CGEventRef even
             }
             if (mode != 0) mode = dragHandler(target, 0, p.x, p.y, resize);
             managedDragElement = nil;
+            if (mode == 2) {
+                w = nil;
+                tracking = tiled = pendingAxis = YES;
+                return NULL;
+            }
             if (mode < 0) {
                 w = nil;
                 return event;

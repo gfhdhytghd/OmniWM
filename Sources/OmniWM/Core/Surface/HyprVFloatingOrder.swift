@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import AppKit
 import CoreGraphics
 import Foundation
 import HyprVInput
@@ -12,14 +13,23 @@ final class HyprVFloatingOrder {
 
     static let shared = HyprVFloatingOrder()
     private var pending: Task<Void, Never>?
+    private var verifyTask: Task<Void, Never>?
+    private var lastRepair: TimeInterval = -.infinity
     private var attempted: Set<Move> = []
 
     func refresh(_ controller: WMController, retry: Bool = false) {
         guard HyprVEnabled() else { return }
-        if retry { attempted.removeAll() }
+        if retry {
+            attempted.removeAll()
+            verifyTask?.cancel()
+            verifyTask = Task { @MainActor [weak controller] in
+                do { try await Task.sleep(for: .milliseconds(65)) } catch { return }
+                if let controller { self.repairNativeRaise(controller) }
+            }
+        }
         guard pending == nil else { return }
         pending = Task { @MainActor [weak controller] in
-            try? await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: .milliseconds(8))
             guard !Task.isCancelled else { return }
             self.pending = nil
             if let controller { self.update(controller) }
@@ -28,9 +38,62 @@ final class HyprVFloatingOrder {
 
     func cancel() {
         HyprVVerifyOrder(nil)
+        verifyTask?.cancel()
+        verifyTask = nil
         pending?.cancel()
         pending = nil
         attempted.removeAll()
+    }
+
+    // A native click can bring an entire app above other apps even when the
+    // WindowServer transaction and AXRaise both returned success. Only repair
+    // a confirmed inversion, after release, in the still-focused workspace.
+    private func repairNativeRaise(_ controller: WMController) {
+        let manager = controller.workspaceManager
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastRepair > 0.35,
+              controller.isEnabled, !controller.isLockScreenActive, !controller.isSystemModalFocusActive,
+              controller.automationRefusal == nil, !controller.isOverviewOpen(),
+              !controller.layoutRefreshController.workspaceSwipe.hasPresentation,
+              NSEvent.pressedMouseButtons == 0,
+              let token = manager.nativeManagedFocusToken,
+              let tile = manager.entry(for: token), tile.mode == .tiling,
+              let reference = tile.axRef, controller.isManagedWindowDisplayable(tile),
+              manager.visibleWorkspaceIds().contains(tile.workspaceId),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == token.pid,
+              controller.canFocusWindow(pid: token.pid, windowId: token.windowId)
+        else { return }
+        let floats = manager.floatingEntries(in: tile.workspaceId).filter {
+            $0.pid != token.pid && $0.axRef != nil && manager.isFloatingWindowDisplayable($0)
+        }
+        guard !floats.isEmpty else { return }
+        let sky = SkyLight.shared
+        let ranks = sky.onScreenWindowRanksFrontToBack()
+        guard let info = sky.queryWindowInfo(windowIds: Set(ranks.keys)),
+              let id = UInt32(exactly: token.windowId), info[id]?.pid == token.pid,
+              !info.values.contains(where: { $0.parentId == id })
+        else { return }
+        let candidates = Set(floats.compactMap { entry -> UInt32? in
+            guard let wid = UInt32(exactly: entry.windowId), info[wid]?.pid == entry.pid,
+                  let rect = info[wid]?.frame, let target = info[id]?.frame, rect.intersects(target)
+            else { return nil }
+            return wid
+        })
+        let ordered = ranks.keys.sorted { ranks[$0]! < ranks[$1]! }.compactMap { info[$0] }
+        let moves = Self.plan(ordered: ordered, tiles: [id], floats: candidates)
+        guard !moves.isEmpty else { return }
+        lastRepair = now
+        HyprVVerifyOrder(nil)
+        // No asynchronous gap between fronting the covered batch and returning
+        // keyboard ownership. Never AXRaise the tile in the final handoff.
+        var changed = false
+        for move in moves.reversed() {
+            guard let entry = floats.first(where: { $0.windowId == Int(move.window) }) else { continue }
+            if controller.performWindowFronting(entry) { changed = true }
+        }
+        if changed {
+            controller.windowFocusOperations.focusSpecificWindow(token.pid, id, reference.element)
+        }
     }
 
     private func update(_ controller: WMController) {
@@ -75,12 +138,11 @@ final class HyprVFloatingOrder {
         let eligible = Self.focusOwners(for: outstanding, groups: groups)
         let owners = eligible.map { String($0) }.joined(separator: ",")
         HyprVVerifyOrder("order:" + tiles + ":" + floats + ":" + owners)
-        if sky.withTransaction({ transaction in
+        attempted.formUnion(outstanding)
+        _ = sky.withTransaction { transaction in
             for move in outstanding {
                 sky.transactions.transactionOrderWindow(transaction, move.window, SkyLightWindowOrder.above.rawValue, move.tile)
             }
-        }) {
-            attempted.formUnion(outstanding)
         }
     }
 

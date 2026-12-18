@@ -4,6 +4,7 @@
 import AppKit
 import Foundation
 import OmniWMIPC
+import HyprVInput
 
 extension WorkspaceNavigationHandler {
     func finishWorkspaceMove(
@@ -25,6 +26,19 @@ extension WorkspaceNavigationHandler {
             return
         }
 
+        // The transfer has already selected the moved window in the destination.
+        // Let the keyboard slide own the workspace commit and its focus handoff.
+        if HyprVEnabled(), focusOrigin == .keyboardOrProgrammatic,
+           controller.settings.slideWorkspaceSwitchesUntracked,
+           focusPolicy == .alwaysFollow || controller.settings.focus.followsWindowToMonitor,
+           let monitor = controller.workspaceManager.monitor(for: sourceWorkspaceId),
+           controller.workspaceManager.activeWorkspaceOrFirst(on: monitor.id)?.id == sourceWorkspaceId,
+           controller.workspaceManager.monitor(for: mutation.destinationWorkspaceId)?.id == monitor.id,
+           controller.layoutRefreshController.workspaceSwipe.animateSwitch(
+               to: mutation.destinationWorkspaceId, on: monitor.id, isNext: nil, transfer: mutation.selectedHandle.id
+           ) {
+            return
+        }
         let completion = workspaceMoveFocusCompletion(
             mutation,
             focusPolicy: focusPolicy,

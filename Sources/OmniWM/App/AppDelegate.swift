@@ -200,6 +200,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         HyprVStart { window, phase, x, y, resize in
             MainActor.assumeIsolated {
                 guard let wm = AppDelegate.sharedBootstrap?.controller else { return -1 }
+                if phase == 10 {
+                    if wm.mouseEventHandler.tapInputs.gesturePhase != .idle {
+                        wm.mouseEventHandler.abortActiveGestureIfNeeded()
+                    }
+                    wm.layoutRefreshController.workspaceSwipe.cancelAll(reason: "mission-control")
+                    return 1
+                }
                 if phase >= 6 {
                     HyprVSwipeMove.shared.handle(wm, phase: phase, x: x, y: y)
                     return 1
@@ -232,7 +239,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 if phase == 0 {
                     if !resize, wm.workspaceManager.activeLayoutKind(for: entry.workspaceId) == .niri,
                        let engine = wm.niriEngine, let node = engine.findNode(for: entry.token, in: entry.workspaceId),
-                       input.stackedHeightEdge(window: node, engine: engine, wsId: entry.workspaceId) != nil {
+                       input.stackedHeightEdge(window: node, engine: engine, wsId: entry.workspaceId, at: point) != nil {
                         return 2
                     }
                     return 1
@@ -250,7 +257,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let engine = wm.niriEngine, let node = engine.findNode(for: entry.token, in: ws)
                     else { return -1 }
                     if phase == 5 {
-                        guard let edge = input.stackedHeightEdge(window: node, engine: engine, wsId: ws) else { return -1 }
+                        guard let edge = input.stackedHeightEdge(window: node, engine: engine, wsId: ws, at: point) else { return -1 }
                         return input.beginNiriResize(window: node, engine: engine, wsId: ws, at: point,
                             source: .trackpadGesture, sharedEdge: edge) ? 1 : -1
                     }

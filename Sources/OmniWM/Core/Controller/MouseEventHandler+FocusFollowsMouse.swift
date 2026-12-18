@@ -34,6 +34,7 @@ extension MouseEventHandler {
         modifiersRawValue: UInt64,
         windowIdUnderPointer: Int?
     ) {
+        state.deferredHoverWorkspace = nil
         guard let controller else { return }
         guard controller.isEnabled else {
             cancelActiveMouseInteraction()
@@ -58,22 +59,39 @@ extension MouseEventHandler {
 
         if controller.focusFollowsMouseEnabled,
            !controller.settings.focus.lockModifier.isHeld(inRawFlags: modifiersRawValue),
-           shouldHandleFocusFollowsMouse(at: location)
+           !state.isMoving, !state.isResizing, !isTrackpadSwipeSessionActive
         {
-            handleFocusFollowsMouse(at: location, windowIdUnderPointer: windowIdUnderPointer)
+            if let workspaceId = workspaceIdForPointer(at: location),
+               controller.niriLayoutHandler.hasScrollAnimation(for: workspaceId)
+            {
+                if HyprVEnabled() {
+                    state.deferredHoverWorkspace = workspaceId
+                }
+            } else {
+                handleFocusFollowsMouse(at: location, windowIdUnderPointer: windowIdUnderPointer)
+            }
         }
 
         guard !state.isResizing else { return }
         resetHoveredEdgesIfNeeded()
     }
 
-    private func shouldHandleFocusFollowsMouse(at location: CGPoint) -> Bool {
-        guard !state.isMoving, !state.isResizing, !isTrackpadSwipeSessionActive else { return false }
-        guard let controller else { return false }
-        guard let workspaceId = workspaceIdForPointer(at: location) else {
-            return true
-        }
-        return !controller.niriLayoutHandler.hasScrollAnimation(for: workspaceId)
+    func resumeHoverAfterScroll(in workspaceId: WorkspaceDescriptor.ID) {
+        guard state.deferredHoverWorkspace == workspaceId else { return }
+        state.deferredHoverWorkspace = nil
+        guard let controller,
+              let sample = state.latestFocusFollowsMouseSample,
+              !isInputSuppressed, controller.isEnabled, controller.focusFollowsMouseEnabled,
+              !controller.isOverviewOpen(), !state.isMoving, !state.isResizing, !isTrackpadSwipeSessionActive,
+              !controller.settings.focus.lockModifier.isHeld(inRawFlags: sample.modifiersRawValue),
+              workspaceIdForPointer(at: sample.location) == workspaceId,
+              let windowId = topmostWindowIdProvider(sample.location),
+              !shouldBlockOwnWindowHover(at: sample.location, windowIdUnderPointer: windowId)
+        else { return }
+        state.latestFocusFollowsMouseSample = .init(
+            location: sample.location, modifiersRawValue: sample.modifiersRawValue, windowIdUnderPointer: windowId
+        )
+        handleFocusFollowsMouse(at: sample.location, windowIdUnderPointer: windowId)
     }
 
     func workspaceIdForPointer(at location: CGPoint) -> WorkspaceDescriptor.ID? {
@@ -147,7 +165,9 @@ extension MouseEventHandler {
         ) else { return }
         let token = focusFollowsMouseToken(for: target)
 
-        guard token != controller.workspaceManager.nativeManagedFocusToken else { return }
+        guard token != controller.workspaceManager.nativeManagedFocusToken,
+              !controller.niriLayoutHandler.hasPendingHoverLanding(for: token)
+        else { return }
         controller.focusPolicyEngine.performIfFocusFollowsMouseAllowed {
             state.lastFocusFollowsMouseTime = now
             activateFocusFollowsMouseTarget(target)

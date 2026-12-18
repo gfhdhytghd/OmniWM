@@ -36,6 +36,23 @@ final class WorkspaceMoveFocusBehaviorTests: XCTestCase {
         let stacked: WindowHandle
     }
 
+    func testTransferSlideFocusOverridesRememberedDestinationWindow() throws {
+        let fixture = try makeFixture(layouts: [.niri, .niri], followsFocus: true)
+        let destination = fixture.workspaceIds[0]
+        let remembered = try addManagedWindow(pid: 488_006, windowId: 81, to: destination, fixture: fixture)
+        let moved = try addManagedWindow(pid: 488_006, windowId: 82, to: destination, fixture: fixture)
+        try select(remembered, in: destination, fixture: fixture)
+
+        try withBlockedLayoutRefreshes(fixture) {
+            fixture.controller.workspaceNavigationHandler.commitWorkspaceTransitionFocusHandoff(
+                targetWorkspaceId: destination, monitor: fixture.monitor,
+                startScrollAnimation: false, transferToken: moved.id
+            )
+            try completePendingRefresh(fixture)
+            XCTAssertEqual(fixture.focusRecorder.focusedTokens, [moved.id])
+        }
+    }
+
     func testDynamicColumnWorkspaceIsCollectedAfterLeavingWithEitherFollowSetting() throws {
         for followsFocus in [false, true] {
             let fixture = try makeFixture(layouts: [.niri], followsFocus: followsFocus)

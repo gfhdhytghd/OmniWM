@@ -42,6 +42,7 @@ extension WorkspaceSwipePresentation {
         var chained = false
         var serial = 0
         var isKeyboard = false
+        var transferToken: WindowToken?
         var motionFinished = false
         var deferredHandoffConfirmation: Bool?
 

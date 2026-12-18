@@ -1120,6 +1120,9 @@ final class FusionDoubleClickTests: NiriInteractionTestCase {
             MouseEventHandler.topmostWindowId(in: windows, at: point, ownPid: 99)
         }
 
+        var border = window(70, layer: 0)
+        border[kCGWindowOwnerName as String] = "borders"
+        XCTAssertEqual(topmost([border, tiled]), 1)
         XCTAssertEqual(topmost([window(2, layer: 3), tiled]), 2)
         XCTAssertEqual(topmost([window(3, layer: 8), tiled]), 3)
         XCTAssertEqual(topmost([window(4, layer: 20), window(5, layer: 24), window(6, layer: 25), tiled]), 1)

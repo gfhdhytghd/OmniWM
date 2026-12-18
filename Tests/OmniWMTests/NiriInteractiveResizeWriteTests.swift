@@ -55,6 +55,37 @@ final class NiriInteractiveResizeWriteTests: XCTestCase {
         XCTAssertEqual(move(.right), .unchanged)
     }
 
+    func testMiddlePaneUsesNearestSharedEdgeAndOnlyChangesTwoHeights() throws {
+        for upper in [true, false] {
+            let f = try makeFixture(windowCount: 3)
+            let ws = f.workspaceId
+            let first = try XCTUnwrap(f.engine.columns(in: ws).first?.windowNodes.first)
+            let handle = try XCTUnwrap(f.controller.workspaceManager.handle(for: first.token))
+            for _ in 0 ..< 2 {
+                XCTAssertTrue(f.controller.niriLayoutHandler.consumeWindowIntoColumn(containing: handle).didMutate)
+            }
+            let nodes = try XCTUnwrap(f.engine.columns(in: ws).first?.windowNodes)
+            XCTAssertEqual(nodes.count, 3)
+            guard nodes.count == 3 else { return }
+            for (index, node) in nodes.enumerated() {
+                node.renderedFrame = CGRect(x: 10, y: 620 - 305 * index, width: 800, height: 300)
+            }
+            let start = CGPoint(x: 200, y: upper ? 570 : 340)
+            let mouse = f.controller.mouseEventHandler
+            let edge = try XCTUnwrap(mouse.stackedHeightEdge(window: nodes[1], engine: f.engine, wsId: ws, at: start))
+            XCTAssertEqual(edge, upper ? .top : .bottom)
+            let original = nodes.map(\.size)
+            XCTAssertTrue(mouse.beginNiriResize(window: nodes[1], engine: f.engine, wsId: ws, at: start,
+                source: .trackpadGesture, sharedEdge: edge))
+            mouse.updateManagedResize(at: CGPoint(x: start.x, y: start.y + 45))
+            let unchanged = upper ? 2 : 0
+            XCTAssertEqual(nodes[unchanged].size, original[unchanged])
+            XCTAssertNotEqual(nodes[1].size, original[1])
+            XCTAssertEqual(nodes.map(\.size).reduce(0, +), original.reduce(0, +), accuracy: 0.001)
+            mouse.completeActiveResize()
+        }
+    }
+
     func testOptionDragFromEitherPaneResizesOnlyTheirSharedEdge() throws {
         for fromUpper in [true, false] {
             let fixture = try makeFixture(windowCount: 2)
@@ -63,7 +94,7 @@ final class NiriInteractiveResizeWriteTests: XCTestCase {
             let mouse = fixture.controller.mouseEventHandler
             let first = try XCTUnwrap(engine.columns(in: ws).first?.windowNodes.first)
             let handle = try XCTUnwrap(fixture.controller.workspaceManager.handle(for: first.token))
-            XCTAssertNil(mouse.stackedHeightEdge(window: first, engine: engine, wsId: ws))
+            XCTAssertNil(mouse.stackedHeightEdge(window: first, engine: engine, wsId: ws, at: .zero))
             XCTAssertTrue(fixture.controller.niriLayoutHandler.consumeWindowIntoColumn(containing: handle).didMutate)
             let nodes = try XCTUnwrap(engine.columns(in: ws).first?.windowNodes)
             XCTAssertEqual(nodes.count, 2)
@@ -72,7 +103,7 @@ final class NiriInteractiveResizeWriteTests: XCTestCase {
             upper.renderedFrame = CGRect(x: 10, y: 510, width: 800, height: 500)
             lower.renderedFrame = CGRect(x: 10, y: 5, width: 800, height: 500)
             let selected = fromUpper ? upper : lower
-            let edge = try XCTUnwrap(mouse.stackedHeightEdge(window: selected, engine: engine, wsId: ws))
+            let edge = try XCTUnwrap(mouse.stackedHeightEdge(window: selected, engine: engine, wsId: ws, at: .zero))
             XCTAssertEqual(edge, fromUpper ? .bottom : .top)
             let start = CGPoint(x: 250, y: fromUpper ? 700 : 250)
             let a = upper.size, b = lower.size

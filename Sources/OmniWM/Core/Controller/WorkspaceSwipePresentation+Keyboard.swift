@@ -12,7 +12,7 @@ extension WorkspaceSwipePresentation {
     func animateSwitch(
         to targetId: WorkspaceDescriptor.ID,
         on monitorId: Monitor.ID,
-        isNext explicitIsNext: Bool?
+        isNext explicitIsNext: Bool?, transfer: WindowToken? = nil
     ) -> Bool {
         guard let refreshController, let controller = refreshController.controller,
               canAnimateSwitch(to: targetId, on: monitorId),
@@ -53,6 +53,7 @@ extension WorkspaceSwipePresentation {
             cumulative: 1, isNext: isNext, timestamp: now, recognitionMovement: nil
         )
         flight.isKeyboard = true
+        flight.transferToken = transfer
         guard participantsAreCurrent(flight) else {
             if predecessor != nil { preview.stop() }
             trace("keyboard-fallback-participants")
@@ -88,7 +89,11 @@ extension WorkspaceSwipePresentation {
     private func launch(_ flight: Flight, after predecessor: Flight?, at now: TimeInterval) -> Bool {
         guard let controller else { return false }
         install(flight, after: predecessor, tracksGesture: false)
-        flight.motion.animateToDestination(startTime: now, motion: controller.motionPolicy.snapshot())
+        if flight.transferToken != nil {
+            flight.motion.animateTransfer(startTime: now)
+        } else {
+            flight.motion.animateToDestination(startTime: now, motion: controller.motionPolicy.snapshot())
+        }
         flight.phase = .settling
         guard activateDisplayLink(for: flight) else {
             cancel(flight, reason: "display-link-unavailable")

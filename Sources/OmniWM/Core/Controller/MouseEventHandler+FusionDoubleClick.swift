@@ -36,6 +36,8 @@ extension MouseEventHandler {
 
     nonisolated static func topmostWindowId(in windows: [[String: Any]], at point: CGPoint, ownPid: pid_t) -> Int? {
         for window in windows {
+            // JankyBorders is click-through but its surface spans the entire client.
+            if window[kCGWindowOwnerName as String] as? String == "borders" { continue }
             guard let windowId = window[kCGWindowNumber as String] as? Int,
                   let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != ownPid,
                   let layer = window[kCGWindowLayer as String] as? Int, coveringWindowLayers.contains(layer),

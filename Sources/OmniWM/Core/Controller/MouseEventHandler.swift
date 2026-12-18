@@ -15,6 +15,7 @@ final class MouseEventHandler {
     var liveDragSession: LiveDragSession?
     var liveCrossDisplayMove: LiveCrossDisplayMove?
     var state = MouseInputState()
+    var optionGestureReserved = false
     var tapInputs = TapFilterInputs() {
         didSet {
             if tapInputs != oldValue {

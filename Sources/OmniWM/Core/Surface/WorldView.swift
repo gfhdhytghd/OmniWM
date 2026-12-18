@@ -177,18 +177,32 @@ struct WorldView {
     func parkingEdgeMasks() -> [DesiredParkingEdgeMask] {
         guard !controller.settings.focus.parkingEdgeMasksEnabledUntracked else { return navigableParkingEdgeMasks() }
         guard controller.settings.focus.edgeNavigationEnabledUntracked else { return [] }
+        let useHyprVWallpaper = HyprVEnabled()
         var masks = navigableParkingEdgeMasks()
         var kept = 0
         for index in masks.indices {
             let key = masks[index].key
             let manager = controller.workspaceManager
-            let cover = HyprVEnabled() && key.side == .right &&
+            let leftCoverWidth: CGFloat? = if useHyprVWallpaper, key.side == .left,
+                                               controller.isEnabled, !controller.isOverviewOpen(),
+                                               let monitor = monitors.first(where: { $0.id == key.monitorId })
+            {
+                min(5, controller.settings.gaps.resolved(for: monitor).outerGapLeft)
+            } else {
+                nil
+            }
+            let coverRight = useHyprVWallpaper && key.side == .right &&
                 manager.workspaces(on: key.monitorId).contains { workspace in
                     workspace.id != manager.activeWorkspaceOrFirst(on: key.monitorId)?.id &&
                         !manager.entries(in: workspace.id).isEmpty
                 }
-            guard masks[index].navigation != nil || cover else { continue }
-            if cover {
+            let coversLeft = leftCoverWidth.map { $0 >= masks[index].frame.width } ?? false
+            guard masks[index].navigation != nil || coversLeft || coverRight else { continue }
+            if let leftCoverWidth, coversLeft {
+                // Keep cover geometry stable while window frames and navigation targets change.
+                masks[index].frame.size.width = leftCoverWidth
+                masks[index].wallpaperEdge = true
+            } else if coverRight {
                 let frame = masks[index].frame
                 var width: CGFloat = 96
                 if let current = manager.activeWorkspaceOrFirst(on: key.monitorId) {

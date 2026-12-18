@@ -173,6 +173,7 @@ struct MouseInputState {
     var moveTap: CFMachPort?
     var moveTapRunLoopSource: CFRunLoopSource?
     var moveTapDeliversMouseMoved = false
+    var deferredHoverWorkspace: WorkspaceDescriptor.ID?
     var currentHoveredEdges: ResizeEdge = []
     var isResizing: Bool = false
     var isMoving: Bool = false

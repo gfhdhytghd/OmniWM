@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import HyprVInput
 
 extension MouseEventHandler {
     var isCarryingWindowByGesture: Bool {
@@ -86,6 +87,7 @@ extension MouseEventHandler {
         }
         guard controller != nil, !isCarryingWindowByGesture else { return false }
         controller?.noteUserAction()
+        state.deferredHoverWorkspace = nil
         if button == .left {
             cancelScriptGeometryPress()
             state.leftPressLocation = location
@@ -417,6 +419,22 @@ extension MouseEventHandler {
         guard !isInputSuppressed else {
             handleInputSuppressionBegan()
             return
+        }
+        // Reserve the entire contact sequence, including its three-finger
+        // tail, once the integrated Option gesture recognizer owns it.
+        if HyprVEnabled() {
+            let count = Self.activeTouchCount(in: snapshot.touches)
+            if count == 0 || snapshot.phaseRawValue == NSEvent.Phase.cancelled.rawValue ||
+                snapshot.phaseRawValue == NSEvent.Phase.ended.rawValue {
+                optionGestureReserved = false
+            } else if optionGestureReserved || (count >= 3 &&
+                CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)) {
+                if !optionGestureReserved {
+                    optionGestureReserved = true
+                    if tapInputs.gesturePhase != .idle { abortActiveGestureIfNeeded() }
+                }
+                return
+            }
         }
         guard shouldProcessGestureFrame(snapshot) else { return }
         if shouldBlockOwnWindowGestureInput(at: snapshot.location) {

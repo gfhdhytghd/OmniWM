@@ -130,6 +130,15 @@ enum StructuralMutationOutcome: Equatable {
         pendingLanding?.workspace == workspace
     }
 
+    func hasPendingHoverLanding(for token: WindowToken) -> Bool {
+        pendingLanding?.origin == .focusFollowsMouse && pendingLanding?.token == token
+    }
+
+    func shouldPaceLanding(in workspace: WorkspaceDescriptor.ID) -> Bool {
+        guard let pendingLanding, pendingLanding.workspace == workspace else { return false }
+        return pendingLanding.origin != .focusFollowsMouse
+    }
+
     func cancelLanding(in workspace: WorkspaceDescriptor.ID? = nil) {
         guard let pendingLanding, workspace == nil || pendingLanding.workspace == workspace else { return }
         self.pendingLanding = nil
@@ -149,7 +158,9 @@ enum StructuralMutationOutcome: Equatable {
               !controller.workspaceManager.animationDriver.hasGesture(in: ws),
               origin == .pointerHover || !controller.workspaceManager.animationDriver.hasUserMotion(in: ws)
         else { return false }
-        controller.layoutRefreshController.startScrollAnimation(for: ws)
+        if !hasScrollAnimation(for: ws) {
+            controller.layoutRefreshController.startScrollAnimation(for: ws)
+        }
         guard hasScrollAnimation(for: ws) else { return false }
         landingFrameWait?.cancel()
         landingFrameWait = nil
@@ -163,13 +174,17 @@ enum StructuralMutationOutcome: Equatable {
 
     func finishLanding(in ws: WorkspaceDescriptor.ID) {
         guard let landing = pendingLanding, landing.workspace == ws else { return }
-        if controller?.axManager.hasOutstandingFrameWrite(for: landing.token) == true {
+        if let controller, controller.axManager.hasOutstandingFrameWrite(for: landing.token),
+           landing.origin != .focusFollowsMouse || !landedAtTarget(landing, in: controller)
+        {
             landingFrameWait = Task { @MainActor [weak self] in
                 // AX workers can still be applying the final viewport after the display link stops.
                 for _ in 0 ..< 40 {
                     do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
-                    guard let self, pendingLanding == landing, let controller else { return }
-                    if !controller.axManager.hasOutstandingFrameWrite(for: landing.token) {
+                    guard let self, pendingLanding == landing, let controller = self.controller else { return }
+                    if !controller.axManager.hasOutstandingFrameWrite(for: landing.token)
+                        || (landing.origin == .focusFollowsMouse && landedAtTarget(landing, in: controller))
+                    {
                         completeLanding(landing)
                         return
                     }
@@ -179,6 +194,14 @@ enum StructuralMutationOutcome: Equatable {
         } else {
             completeLanding(landing)
         }
+    }
+
+    private func landedAtTarget(_ landing: PendingLanding, in controller: WMController) -> Bool {
+        guard let target = controller.niriEngine?.findNode(for: landing.token, in: landing.workspace)?.renderedFrame,
+              let native = SkyLight.shared.currentWindowBounds(UInt32(landing.token.windowId))
+        else { return false }
+        let actual = ScreenCoordinateSpace.toAppKit(rect: native)
+        return abs(actual.minX - target.minX) <= FrameTolerance.frameWrite
     }
 
     private func completeLanding(_ landing: PendingLanding) {
@@ -332,6 +355,13 @@ enum StructuralMutationOutcome: Equatable {
                     startAnimation: false
                 )
             )
+            if engine.isHyprVEnabled(), case let .spring(config) = state.offsetTransition.kind {
+                // Pointer crossings should not wait through the long keyboard spring tail.
+                state.offsetTransition.kind = .spring(SpringConfig(
+                    dampingRatio: config.dampingRatio, stiffness: config.stiffness * 1.96,
+                    epsilon: max(0.25, config.epsilon), velocityEpsilon: max(4, config.velocityEpsilon)
+                ))
+            }
             shouldStartScrollAnimation = state.hasPendingOffsetAnimation
             shouldRequestRelayout = state.offsetTransition.kind == .jump
         }

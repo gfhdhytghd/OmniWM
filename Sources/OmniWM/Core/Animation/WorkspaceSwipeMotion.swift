@@ -22,6 +22,16 @@ final class WorkspaceSwipeMotion {
     private var trackedProgress = 0.0
     private var lastTimestamp: TimeInterval
     private var spring: SpringAnimation?
+    private var transfer: CubicAnimation?
+
+    // HyprV laptop: slidevert, speed 8, Hyprutils default Bezier.
+    func animateTransfer(startTime: TimeInterval) {
+        guard target == nil, startTime.isFinite else { return }
+        target = 1
+        transfer = CubicAnimation(from: trackedProgress, to: 1, startTime: startTime,
+            config: CubicConfig(duration: 0.8, controlPoint1: CGPoint(x: 0, y: 0.75),
+                                controlPoint2: CGPoint(x: 0.15, y: 1)))
+    }
     private(set) var target: Double?
 
     init(cumulativeUnits: Double, timestamp: TimeInterval, recognitionMovement: SwipeEvent? = nil) {
@@ -33,6 +43,7 @@ final class WorkspaceSwipeMotion {
     }
 
     func progress(at timestamp: TimeInterval) -> Double {
+        if let transfer, timestamp.isFinite { return transfer.value(at: timestamp) }
         guard let spring, timestamp.isFinite else { return trackedProgress }
         return spring.value(at: timestamp).clamped(to: Self.progressBounds)
     }
@@ -45,12 +56,12 @@ final class WorkspaceSwipeMotion {
     }
 
     func isComplete(at timestamp: TimeInterval) -> Bool {
-        timestamp.isFinite && (spring?.isComplete(at: timestamp) ?? false)
+        timestamp.isFinite && (transfer?.isComplete(at: timestamp) ?? spring?.isComplete(at: timestamp) ?? false)
     }
 
     @discardableResult
     func update(cumulativeUnits: Double, timestamp: TimeInterval) -> Bool {
-        guard spring == nil, accepts(cumulativeUnits: cumulativeUnits, timestamp: timestamp) else { return false }
+        guard target == nil, accepts(cumulativeUnits: cumulativeUnits, timestamp: timestamp) else { return false }
         let raw = baselineProgress + (cumulativeUnits - originUnits) / Self.travelUnits
         guard raw.isFinite else { return false }
         let progress = Self.rubberBand(raw)
@@ -67,7 +78,7 @@ final class WorkspaceSwipeMotion {
         animationTime: TimeInterval,
         motion: MotionSnapshot = .enabled
     ) -> Bool {
-        guard spring == nil, timestamp.isFinite, timestamp >= lastTimestamp,
+        guard target == nil, timestamp.isFinite, timestamp >= lastTimestamp,
               animationTime.isFinite else { return false }
         let velocity = allowFlick ? tracker.velocity(atRelease: timestamp) : 0
         let projected = trackedProgress - velocity / Self.projectionDecay
@@ -111,6 +122,7 @@ final class WorkspaceSwipeMotion {
         originUnits = cumulativeUnits
         lastTimestamp = timestamp
         spring = nil
+        transfer = nil
         target = nil
         tracker.reset()
         tracker.push(delta: 0, timestamp: timestamp)

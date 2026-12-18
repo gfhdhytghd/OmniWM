@@ -52,10 +52,17 @@ extension WorkspaceNavigationHandler {
         placementSubmitted: LayoutRefreshController.PostLayoutAction? = nil,
         placementInvalidated: LayoutRefreshController.PostLayoutAction? = nil,
         tracePreview: WorkspacePostLayoutTrace.Preview? = nil,
-        keyboardFlight: ObjectIdentifier? = nil
+        keyboardFlight: ObjectIdentifier? = nil,
+        transferToken: WindowToken? = nil
     ) {
         guard let controller else { return }
-        let handoff = resolveWorkspaceTransitionFocusHandoff(for: targetWorkspaceId)
+        let handoff: WorkspaceTransitionFocusHandoff
+        // The desktop may remember a different selection from before the transfer.
+        if let transferToken, controller.workspaceManager.entry(for: transferToken)?.workspaceId == targetWorkspaceId {
+            handoff = WorkspaceTransitionFocusHandoff(focusToken: transferToken, shouldClearManagedFocus: false)
+        } else {
+            handoff = resolveWorkspaceTransitionFocusHandoff(for: targetWorkspaceId)
+        }
         if let monitor {
             controller.layoutRefreshController.stopScrollAnimation(for: monitor.displayId)
         }
