@@ -51,6 +51,29 @@ final class HyprVMenuStripTests: XCTestCase {
         XCTAssertTrue(CGRect(origin: .zero, size: open.frame.size).contains(open.dots))
     }
 
+    func testNativeExtrasKeepTheirActualHitAreasAndSkipCollapsedItemsAndActivities() {
+        func slot(_ left: CGFloat, _ width: CGFloat, _ id: String) -> HyprVStatusSlot {
+            HyprVStatusSlot(frame: CGRect(x: left, y: 4, width: width, height: 25), pid: 1,
+                            identifier: id, label: "", value: "")
+        }
+        let region = CGRect(x: 645, y: 0, width: 825, height: 33)
+        let activity = slot(853, 49, "live-activity-pill-music")
+        let collapsed = slot(961, 36, "")
+        let arrow = slot(979, 18, "menu-bar-overflow-indicator")
+        let tray = slot(1003, 38, "")
+        let wifi = slot(1210, 22, "com.apple.menuextra.wifi")
+        let clock = slot(1286, 160, "com.apple.menuextra.clock")
+        let other = slot(1500, 35, "")
+        let items = [activity, collapsed, arrow, tray, wifi, clock, other]
+        XCTAssertEqual(HyprVStatusSlot.extras(items, in: region), [collapsed])
+        XCTAssertEqual(HyprVStatusSlot.visible(items, in: region), [arrow, tray, wifi, clock])
+        let open = slot(979, 18, "menu-bar-overflow-indicator-expanded")
+        XCTAssertTrue(HyprVStatusSlot.extras([collapsed, open, tray], in: region).isEmpty)
+        XCTAssertEqual(HyprVStatusSlot.visible([collapsed, open, tray], in: region), [collapsed, open, tray])
+        XCTAssertEqual(wifi.symbol, "wifi")
+        XCTAssertTrue(clock.isClock)
+    }
+
     func testHiddenMenuBarAndNarrowDisplaysAreLeftAlone() {
         XCTAssertNil(HyprVStripLayout.area(screen: screen, visible: screen, left: left))
         XCTAssertNil(HyprVStripLayout.area(

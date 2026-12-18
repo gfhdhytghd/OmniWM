@@ -190,7 +190,7 @@ final class HyprVMenuStrip {
     private weak var controller: WMController?
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
-    private let background = NSVisualEffectView()
+    private let rail = HyprVStatusRail()
     private let strip = StripView()
     private var timer: Timer?
     private var presentingMenu = false
@@ -203,8 +203,8 @@ final class HyprVMenuStrip {
     init(controller: WMController) {
         self.controller = controller
         panel.level = .statusBar
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
+        panel.isOpaque = true
+        panel.backgroundColor = .black
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isMovable = false
@@ -212,11 +212,6 @@ final class HyprVMenuStrip {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         let root = NSView()
         panel.contentView = root
-        background.material = .hudWindow
-        background.state = .active
-        background.blendingMode = .behindWindow
-        root.addSubview(background)
-        background.appearance = NSAppearance(named: .darkAqua)
         strip.wantsLayer = true
         root.addSubview(strip)
         strip.onToggle = { [weak self] in
@@ -252,6 +247,7 @@ final class HyprVMenuStrip {
     }
 
     func stop() {
+        rail.hide()
         timer?.invalidate()
         timer = nil
         measurement?.cancel()
@@ -266,9 +262,11 @@ final class HyprVMenuStrip {
                                               left: screen.auxiliaryTopLeftArea)
         else {
             expanded = false
+            rail.hide()
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
+        rail.refresh(area: area, screen: screen.frame)
         let manager = controller.workspaceManager
         let monitor = Monitor.ID(displayId: display)
         guard let active = manager.activeWorkspace(on: monitor) else { panel.orderOut(nil); return }
@@ -329,8 +327,7 @@ final class HyprVMenuStrip {
             strip.active = active.name
             strip.occupied = occupied
             panel.setFrame(info.frame, display: false)
-            background.frame = CGRect(origin: .zero, size: info.frame.size)
-            strip.frame = background.frame
+            strip.frame = CGRect(origin: .zero, size: info.frame.size)
             strip.needsDisplay = true
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
